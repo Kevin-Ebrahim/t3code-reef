@@ -1,29 +1,22 @@
 // Movement adapted from Koi Fetch (4a6f4cb) and record-ponds.py.
 import { koiProfiles, reefConfig } from "../config";
+import { KOI_NODES, power, bendBody } from "./body";
 import { TAU, clamp } from "./math";
 const { min, max, hypot, sin, cos, atan2, abs, exp } = Math;
-export const KOI_NODES = 20;
+
 const angle = (n: number) => Math.atan2(sin(n), cos(n));
 type Point = [number, number];
 export type Pose = {
   id: number;
   nodes: Point[];
+  body: ReturnType<typeof bendBody>;
   length: number;
   phase: number;
-  speed: number;
   turn: number;
-  strokes: number;
-  glide: number;
   colour: number;
   alpha: number;
 };
 
-export function power(beat: number, strokes: number, glide: number) {
-  const cycle = strokes + glide;
-  const p = (((beat / TAU) % cycle) + cycle) % cycle;
-  const x = clamp(min(p, strokes - p) / 0.35, 0, 1);
-  return x * x * (3 - 2 * x);
-}
 // Arc-length parameterization of the closed cubic B-splines in record-ponds.py.
 class Course {
   points: Point[] = [];
@@ -227,15 +220,13 @@ class Swimmer {
     const alpha = this.profile.alpha + this.profile.variation * sin(0.31 * t + i * 2.26);
     return {
       id: i,
+      body: bendBody(nodes, this),
       nodes,
       turn,
       colour: i % koiProfiles.length,
       alpha,
       length: this.length,
       phase: this.phase,
-      speed: this.speed,
-      strokes: this.strokes,
-      glide: this.glide,
     };
   }
 }

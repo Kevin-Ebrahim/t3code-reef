@@ -1,5 +1,6 @@
 // Minnow schooling adapted from ascii-sharks (fff1af0). See ../LICENSE.
 import { reefConfig } from "../config";
+import { TailWake } from "./wake";
 import { Detour } from "./shoal";
 import { DriftSchool } from "./drift";
 import { angleDiff, clamp, current, rand, randInt, TAU } from "./math";
@@ -35,6 +36,7 @@ export class World {
   time = 0;
   fish: Fish[] = [];
   drift?: DriftSchool;
+  readonly wake = new TailWake();
   pointer = { x: 0, y: 0, active: false };
 
   /** Fish neighbourhood radius; the spatial hash bucket size matches it. */
@@ -51,6 +53,7 @@ export class World {
   resize(width: number, height: number, cellW: number, cellH: number) {
     const first = this.width === 0;
     if (width !== this.width || height !== this.height) {
+      this.wake.flecks.length = 0;
       this.drift = new DriftSchool(width, height, this.time, this.drift);
     }
     this.width = width;
@@ -138,6 +141,7 @@ export class World {
     if (!school) return;
     school.step(dt, this.time, this.pointer);
     const near = school.poses.filter((koi) => koi.id < 2);
+    this.wake.step(near, dt);
     for (const fish of this.fish) fish.detour.step(fish, near, school.pitch, dt);
   }
   private rebuildHash() {

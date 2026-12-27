@@ -2,6 +2,7 @@ import { paintGrid } from "./grid";
 import { KoiRaster } from "./koi/raster";
 import type { ReefPalette } from "./palette";
 import { clamp } from "./simulation/math";
+import { WAKE_LIFETIME } from "./simulation/wake";
 import type { World } from "./simulation/world";
 
 export class ReefRenderer {
@@ -86,6 +87,7 @@ export class ReefRenderer {
     ctx.drawImage(this.bg, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.markFish(world);
+    this.drawTailWake(world, school.pitch);
     this.drawWake();
     ctx.font = `600 ${Math.round(ch * 0.74)}px ${this.fontFamily}`;
     ctx.textAlign = "center";
@@ -144,6 +146,21 @@ export class ReefRenderer {
     }
     this.energy = tmp;
     this.energyTmp = energy;
+  }
+
+  private drawTailWake(world: World, pitch: number) {
+    const { ctx, palette } = this;
+    for (const p of world.wake.flecks) {
+      const u = p.age / WAKE_LIFETIME;
+      const span = 1 - Math.exp(-p.age * 1.65);
+      const x = Math.round(p.x + span * p.vx) + 0.5,
+        y = Math.round(p.y + span * p.vy) + 0.5;
+      const size = pitch * p.size * (1 - 0.34 * u);
+      ctx.fillStyle = palette.koi[p.colour]![5]!;
+      ctx.globalAlpha = p.alpha * Math.min(1, 0.45 + u * 9) * (1 - u) ** 1.22;
+      ctx.fillRect(x * pitch - size / 2, y * pitch - size / 2, size, size);
+    }
+    ctx.globalAlpha = 1;
   }
 
   private drawWake() {
