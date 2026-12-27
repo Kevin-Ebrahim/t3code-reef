@@ -1,8 +1,13 @@
 import "@fontsource/geist-mono/latin-600.css";
-import { OceanEngine } from "ascii-sharks";
-import { HERO_SHARKS } from "ascii-sharks/pages/query";
+import { OceanEngine, type SharkSpec } from "ascii-sharks";
 import { useEffect, useRef } from "react";
 import { useRenderedAppearance } from "../../hooks/useTheme";
+
+const sharks: SharkSpec[] = [
+  { kind: "greathammer", size: 0.95 },
+  { kind: "whale", size: 0.88 },
+  { kind: "thresher", size: 0.85 },
+];
 
 export function DraftReef({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null);
@@ -19,7 +24,10 @@ export function DraftReef({ active }: { active: boolean }) {
     // Blend the demo's black or paper background into T3 without retinting the engine's palette.
     canvas.style.mixBlendMode = theme === "dark" ? "screen" : "multiply";
     layer.replaceChildren(canvas);
-    const ocean = new OceanEngine(canvas, HERO_SHARKS, { theme, contain: true });
+    // Keep 40% of the demo's area-based population, including its lower and upper limits.
+    const { width, height } = canvas.getBoundingClientRect();
+    const fish = Math.max(34, Math.min(136, Math.round((width * height) / 11000)));
+    const ocean = new OceanEngine(canvas, sharks, { theme, contain: true, fish });
 
     return () => {
       ocean.destroy();
