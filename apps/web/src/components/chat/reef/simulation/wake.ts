@@ -1,4 +1,5 @@
-import { bodyColumn } from "./body";
+import { koiProfiles } from "../config";
+import { bodyColumn, finShape } from "./body";
 import type { Pose } from "./drift";
 
 export const WAKE_LIFETIME = 1.27;
@@ -36,7 +37,8 @@ export class TailWake {
         const angle = this.tick * 7.21 + nx * 4 + colour * 2.71;
         const energy = 0.085 + 0.82 * sample.drive + 0.16 * Math.min(1, Math.abs(turn));
         if (energy < 0.13 && Math.sin(angle) < 0.36) continue;
-        const offset = (row / 63 - 0.5) * 0.5 * length;
+        const offset =
+          finShape(koiProfiles[colour]!.fins, col, (row / 63 - 0.5) * 0.5).offset * length;
         const fan = side > 0 ? sample.right : sample.left;
         const distance = offset + side * (Math.abs(offset) - sample.flank) * fan;
         const spread = (0.17 + 0.058 * Math.sin(angle)) * length;

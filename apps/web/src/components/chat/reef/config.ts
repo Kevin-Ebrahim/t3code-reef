@@ -11,6 +11,7 @@ export const koiProfiles = [
   {
     start: 0.18,
     period: 32,
+    fins: { wing: 1.27, tail: 1.21, sweep: 0.27, split: 0 },
     dir: 1,
     pad: 12.6,
     length: 43,
@@ -37,6 +38,7 @@ export const koiProfiles = [
   {
     start: 0.641,
     period: 33.4,
+    fins: { wing: 0.77, tail: 0.79, sweep: 0.65, split: 0 },
     dir: 1,
     pad: 11.9,
     length: 40,
@@ -64,6 +66,7 @@ export const koiProfiles = [
   {
     start: 0.322,
     period: 44,
+    fins: { wing: 0.85, tail: 1.08, sweep: -0.075, split: 0 },
     dir: 1,
     pad: 11.5,
     length: 33,
@@ -90,6 +93,7 @@ export const koiProfiles = [
   {
     start: 0.913,
     period: 48,
+    fins: { wing: 1.19, tail: 0.77, sweep: 0.52, split: 0.29 },
     dir: -1,
     pad: 10,
     length: 30,

@@ -1,4 +1,5 @@
 // The raster and the wake sample the same deformed Koi Fetch sprite.
+import type { koiProfiles } from "../config";
 import { clamp, TAU } from "./math";
 const { sin, hypot, min, max } = Math;
 export const KOI_NODES = 20;
@@ -38,6 +39,20 @@ export function bendBody(
   return { spine, thrust, dx, dy, tailL };
 }
 
+const flankWidth = (col: number) => 0.067 - 0.047 * (col / 127);
+
+// In body lengths so the raster can cache the shape and the wake can sample the same tips.
+export function finShape(fins: (typeof koiProfiles)[number]["fins"], col: number, v: number) {
+  const reach = max(0, Math.abs(v) - flankWidth(col));
+  const side = Math.sign(v);
+  const t = clamp((col - 66) / 20, 0, 1);
+  const width = fins.wing + t * (fins.tail - fins.wing + side * fins.split);
+  return {
+    offset: v + side * reach * (width - 1),
+    sweep: (1 - t) * fins.sweep * reach,
+  };
+}
+
 export function bodyColumn(
   body: ReturnType<typeof bendBody>,
   L: number,
@@ -62,7 +77,7 @@ export function bodyColumn(
   const nx = -((1 - tail) * ty + (tail * dy) / tailL),
     ny = (1 - tail) * tx + (tail * dx) / tailL;
 
-  const flank = L * (0.067 - 0.047 * u),
+  const flank = L * flankWidth(col),
     sideFin = clamp((0.73 - u) / 0.13, 0, 1);
   const drive = thrust[k]! + (thrust[k + 1]! - thrust[k]!) * t;
   const finPower = 0.28 + 0.72 * drive;

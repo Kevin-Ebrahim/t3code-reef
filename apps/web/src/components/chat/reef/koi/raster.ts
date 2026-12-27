@@ -1,7 +1,7 @@
 // Adapted from Koi Fetch (4a6f4cb), render.py. The two tail lobes move independently.
-import { reefConfig } from "../config";
+import { koiProfiles, reefConfig } from "../config";
 import type { Pose } from "../simulation/drift";
-import { bodyColumn } from "../simulation/body";
+import { bodyColumn, finShape } from "../simulation/body";
 import { clamp } from "../simulation/math";
 import type { ReefPalette } from "../palette";
 import type { ReefPreferences } from "../preferences";
@@ -14,14 +14,18 @@ const round = (v: number) =>
 const dither = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const visible = (x: number, y: number, value: number) =>
   value > 14 + dither[(y & 3) * 4 + (x & 3)]! * 6;
-const columns = Array.from({ length: 128 }, (_, col) => {
-  const samples: [number, number][] = [];
-  for (let j = 0; j < 64; j++) {
-    const value = sprite[j * 128 + col]!;
-    if (value > 25) samples.push([(j / 63 - 0.5) / 2, value]);
-  }
-  return samples;
-});
+const skins = koiProfiles.map(({ fins }) =>
+  Array.from({ length: 128 }, (_, col) => {
+    const samples: { v: number; value: number; offset: number; sweep: number }[] = [];
+    for (let j = 0; j < 64; j++) {
+      const value = sprite[j * 128 + col]!;
+      if (value <= 25) continue;
+      const v = (j / 63 - 0.5) / 2;
+      samples.push({ v, value, ...finShape(fins, col, v) });
+    }
+    return samples;
+  }),
+);
 
 export class KoiRaster {
   private shadow?: CastShadow;
@@ -60,6 +64,7 @@ export class KoiRaster {
     field: Float32Array,
   ) {
     const inks = palette.koi[f.colour]!;
+    const columns = skins[f.colour]!;
     const spark = this.spark;
     const depth = lighting === "depth",
       caustic = lighting === "caustics";
@@ -70,18 +75,19 @@ export class KoiRaster {
       const { cx, cy, tx, ty, nx, ny, tail, flank, sideFin, finPower, paddle, left, right } =
         bodyColumn(body, L, phase, col);
       const lightAcross = -0.6 * nx - 0.8 * ny;
-      for (const [v, value] of columns[col]!) {
-        let offset = v * L;
-        const across = clamp(offset / flank, -1, 1),
+      for (const sample of columns[col]!) {
+        const { v, value } = sample;
+        let offset = sample.offset * L;
+        const across = clamp((v * L) / flank, -1, 1),
           crown = (1 - across * across) * (1 - tail),
           facing = lightAcross * across;
         const light = 0.68 + 0.23 * facing + crown * (0.52 + 0.54 * facing);
         const reach = abs(offset) - flank;
-        let sweep = 0;
+        let sweep = sample.sweep * L;
         if (reach > 0) {
           const side = offset > 0 ? 1 : -1,
             stroke = paddle + side * 0.32 - (25 * reach) / L;
-          sweep = reach * sideFin * 0.92 * finPower * sin(stroke);
+          sweep += reach * sideFin * 0.92 * finPower * sin(stroke);
           const fan = sideFin * (0.28 * finPower * cos(stroke) + side * bank);
           offset += side * reach * (fan + (offset > 0 ? right : left));
         }
