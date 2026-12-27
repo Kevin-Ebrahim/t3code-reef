@@ -1,0 +1,8 @@
+#!/bin/bash
+# Keep the system update independent of the optional custom frontend.
+command -v pacman >/dev/null && pacman -Qq t3code-bin >/dev/null 2>&1 || exit 0
+export PATH="$HOME/.local/share/vite-plus/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
+if ! "$HOME/.local/bin/t3-reef-update" --auto; then
+  echo "Reef update failed. Run t3-reef-update to retry." >&2
+  omarchy-notification-send -u normal "T3 Reef update failed" "Run t3-reef-update to retry." || true
+fi

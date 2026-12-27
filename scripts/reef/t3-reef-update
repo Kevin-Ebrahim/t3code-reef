@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Update the installed Reef frontend to the matching stable T3 desktop release."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from datetime import datetime
+
+HOME = Path.home()
+REPO = HOME / "Repos/t3code-reef"
+STORE = HOME / ".local/share/t3code-reef"
+# T3 remembers the approved directory by its real path, including the original name.
+ACTIVE = STORE / "0.1.16-26a0aacb"
+SETTINGS = HOME / ".t3/userdata/desktop-settings.json"
+UPSTREAM = "https://github.com/pingdotgg/t3code.git"
+STAMP = ".reef-build.json"
+BRANCH = "feat/reef"
+
+
+def command(*args, cwd=REPO, capture=False):
+    result = subprocess.run(args, cwd=cwd, check=True, text=True,
+                            stdout=subprocess.PIPE if capture else None)
+    if capture:
+        return result.stdout.strip()
+
+
+def git(*args):
+    return command("git", *args, capture=True)
+
+
+def installed_version():
+    package = command("pacman", "-Q", "t3code-bin", cwd=HOME, capture=True)
+    match = re.fullmatch(r"t3code-bin (?:\d+:)?(\d+\.\d+\.\d+)-[\d.]+", package)
+    if not match:
+        raise RuntimeError(f"No stable T3 tag for {package!r}")
+    return match[1]
+
+
+def selected():
+    settings = json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
+    return (settings.get("customFrontend") or {}).get("directory") == str(ACTIVE)
+
+
+def source_head():
+    if git("branch", "--show-current") != BRANCH:
+        raise RuntimeError(f"Switch {REPO} to {BRANCH} before updating")
+    if git("status", "--porcelain", "--untracked-files=normal"):
+        raise RuntimeError(f"Working tree has changes. Commit or set them aside in {REPO} first")
+    return git("rev-parse", "HEAD")
+
+
+def candidate(head, version):
+    # The original checkout is shallow. Use the previous release as the explicit
+    # base so only the net Reef changes are applied, including on later upgrades.
+    base = git("describe", "--first-parent", "--tags", "--abbrev=0",
+               "--match", "v[0-9]*", "--exclude", "*-*", head)
+    tag = "v" + version
+    if base == tag:
+        return head
+    print(f"Fetching {tag} and merging Reef changes since {base}", flush=True)
+    ref = "refs/tags/" + tag
+    command("git", "fetch", "--no-tags", "--depth=1", UPSTREAM, f"{ref}:{ref}")
+    target = git("rev-parse", ref + "^{commit}")
+    try:
+        tree = git("merge-tree", "--write-tree", "--merge-base=refs/tags/" + base,
+                   target, head)
+    except subprocess.CalledProcessError as exc:
+        print(exc.stdout or "", file=sys.stderr)
+        raise RuntimeError(f"Could not merge Reef onto {tag}. Resolve manually in {REPO}") from exc
+    # Release first parent anchors the next update. The second parent retains
+    # the entire working branch, allowing a fast-forward without a history rewrite.
+    return git("commit-tree", tree, "-p", target, "-p", head,
+               "-m", f"[build] Update Reef to T3 Code {tag}")
+
+
+@contextmanager
+def checkout(revision):
+    with tempfile.TemporaryDirectory(prefix=".reef-build-", dir=REPO.parent) as temp:
+        work = Path(temp) / "source"
+        command("git", "worktree", "add", "--detach", work, revision)
+        try:
+            yield work
+        finally:
+            command("git", "worktree", "remove", work)
+
+
+def build(work, version):
+    web = work / "apps/web"
+    command("vp", "i", "--frozen-lockfile", cwd=work)
+    command("vp", "run", "check", "apps/web/src/components/chat/reef",
+            "apps/web/src/components/ChatView.tsx", cwd=work)
+    command("vp", "test", "run", "src/components/chat/draftHeroTransition.test.ts", cwd=web)
+    os.environ["APP_VERSION"] = version
+    command("vp", "build", cwd=web)
+    return web / "dist"
+
+
+def validate(directory):
+    index = (directory / "index.html").read_text()
+    manifest = json.loads((directory / ".vite/manifest.json").read_text())
+    if manifest["index.html"]["file"] not in index:
+        raise RuntimeError("Entry point does not match the build manifest")
+    reef = False
+    for entry in manifest.values():
+        for name in [entry["file"], *entry.get("css", []), *entry.get("assets", [])]:
+            path = directory / name
+            if not path.is_file() or not path.resolve().is_relative_to(directory):
+                raise RuntimeError(f"Missing or invalid build file: {name}")
+            if not reef and name.endswith(".js") and b"data-draft-reef" in path.read_bytes():
+                reef = True
+    if not reef:
+        raise RuntimeError("The build does not contain the Reef canvas")
+
+
+def update(options):
+    if not selected():
+        if options.auto:
+            return
+        raise RuntimeError("The active T3 frontend is not this Reef installation")
+    if ACTIVE.resolve() != ACTIVE or not (ACTIVE / "index.html").is_file():
+        raise RuntimeError(f"Expected a local Reef build at {ACTIVE}")
+    version = installed_version()
+    marker = ACTIVE / STAMP
+    previous = json.loads(marker.read_text()) if marker.exists() else {}
+    print(f"T3 Code {version} · Reef {previous.get('version', 'untracked')}", flush=True)
+    if options.auto and previous.get("version") == version:
+        return
+    head = source_head()
+    if previous == {"version": version, "revision": head} and not options.rebuild:
+        print("Reef is up to date.")
+        return
+    if options.check:
+        print("Run t3-reef-update to build and deploy the matching frontend.")
+        return
+
+    before = (ACTIVE / "index.html").read_bytes()
+    revision = candidate(head, version)
+    backups = STORE / "backups"
+    backups.mkdir(exist_ok=True)
+    prefix = datetime.now().strftime("%Y%m%d-%H%M%S-")
+    # Prepare on the same filesystem. After the atomic exchange this path
+    # holds the previous installation and must never be removed on cleanup.
+    backup = Path(tempfile.mkdtemp(dir=backups, prefix=prefix))
+    staged = backup.stat()
+    try:
+        with checkout(revision) as work:
+            dist = build(work, version)
+            shutil.copytree(dist, backup, dirs_exist_ok=True, symlinks=True)
+        validate(backup)
+        (backup / STAMP).write_text(json.dumps({"version": version, "revision": revision}) + "\n")
+        if source_head() != head or installed_version() != version or not selected():
+            raise RuntimeError("Checkout, package or frontend selection changed while building")
+        if ACTIVE.resolve() != ACTIVE or (ACTIVE / "index.html").read_bytes() != before:
+            raise RuntimeError("Active frontend changed while building")
+        if head != revision:
+            command("git", "merge", "--ff-only", "--no-overwrite-ignore", revision)
+        command("mv", "--exchange", "--no-copy", "-T", backup, ACTIVE)
+    except BaseException:
+        if os.path.samestat(staged, backup.stat()):
+            shutil.rmtree(backup)
+        raise
+    print(f"Installed Reef {version} ({revision[:8]}). Previous build: {backup}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="show status without fetching or building")
+    mode.add_argument("--rebuild", action="store_true", help="rebuild even if already current")
+    mode.add_argument("--auto", action="store_true", help="only act on desktop version changes")
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        raise RuntimeError("Run as your normal user")
+    os.environ["GIT_TERMINAL_PROMPT"] = "0"
+    for key in ("VITE_HTTP_URL", "VITE_WS_URL"):
+        os.environ.pop(key, None)
+    if args.auto and not selected():
+        return
+    with (STORE / ".update.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("A Reef update is already running") from None
+        update(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, KeyError) as exc:
+        sys.exit(f"Reef update stopped. {exc}")
