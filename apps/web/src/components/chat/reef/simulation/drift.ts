@@ -1,8 +1,8 @@
 // Movement adapted from Koi Fetch (4a6f4cb) and record-ponds.py.
 import { koiProfiles, reefConfig } from "../config";
 import { KOI_NODES, power, bendBody } from "./body";
-import { TAU, clamp } from "./math";
-const { min, max, hypot, sin, cos, atan2, abs, exp } = Math;
+import { TAU, clamp, rand } from "./math";
+const { min, hypot, sin, cos, atan2, abs, exp } = Math;
 
 const angle = (n: number) => Math.atan2(sin(n), cos(n));
 type Point = [number, number];
@@ -17,12 +17,45 @@ export type Pose = {
   alpha: number;
 };
 
+type Orientation = { flipX: boolean; flipY: boolean };
+type Profile = (typeof koiProfiles)[number];
+
+// Keep the three controls shared by the incoming and outgoing cubic spans.
+// This preserves position, tangent and curvature where the next lap begins.
+function route(profile: Profile, orientation: Orientation, previous?: Point[]): Point[] {
+  const { knots } = profile;
+  return knots.map(([u, v], index) => {
+    if (previous && (index < 2 || index === knots.length - 1)) return previous[index]!;
+    const before = knots[(index + knots.length - 1) % knots.length]!;
+    const after = knots[(index + 1) % knots.length]!;
+    const vary = (k: 0 | 1, value: number) => {
+      const room = min(abs(value - before[k]), abs(value - after[k]));
+      const spread = min(0.08, room / 3);
+      return value + rand(-spread, spread);
+    };
+    const x = vary(0, u),
+      y = vary(1, v);
+    return [orientation.flipX ? 1 - x : x, orientation.flipY ? 1 - y : y];
+  });
+}
+
 // Arc-length parameterization of the closed cubic B-splines in record-ponds.py.
 class Course {
   points: Point[] = [];
   dist = [0];
   length = 0;
-  constructor(knots: Point[], w: number, h: number) {
+  constructor(
+    readonly controls: Point[],
+    w: number,
+    h: number,
+    pad: number,
+  ) {
+    // Fit the middle 90% of the guide inside the tail clearance without stretching wide ponds.
+    const fit = (value: number, extent: number) => {
+      const span = min(extent, (extent - 2 * pad) / 0.9);
+      return clamp(extent / 2 + (value - 0.5) * span, pad, extent - pad);
+    };
+    const knots = controls.map(([x, y]) => [fit(x, w), fit(y, h)] as const);
     const p = this.points,
       count = knots.length;
     for (let i = 0; i < count; i++) {
@@ -40,7 +73,7 @@ class Course {
             (-3 * y + 3 * x + 3 * t + 1) * c[j] +
             y * d[j]) /
           6;
-        p.push([axis(0) * w, axis(1) * h]);
+        p.push([axis(0), axis(1)]);
       }
     }
     p.push(p[0]!);
@@ -69,7 +102,7 @@ class Course {
 type Pointer = { active: boolean; x: number; y: number };
 type Sample = { point: Point; d: number };
 class Swimmer {
-  private readonly profile: (typeof koiProfiles)[number];
+  private readonly profile: Profile;
   course: Course;
   distance: number;
   direction: number;
@@ -91,32 +124,18 @@ class Swimmer {
     private readonly w: number,
     private readonly h: number,
     private readonly scale: number,
+    private readonly orientation: Orientation,
     previous?: Swimmer,
   ) {
     this.profile = koiProfiles[i % koiProfiles.length]!;
-    const { knots, start, period, dir, pad: margin, length, phase, strokes, glide } = this.profile;
-    // Leave room for the whole fan of the tail at the outside of each bend.
-    const pad = margin * scale;
-    const inset = (axis: 0 | 1, extent: number) => {
-      const xs = knots.map((pair) => pair[axis]);
-      const low = min(...xs),
-        high = max(...xs);
-      const from = max(low, pad / extent),
-        to = min(high, 1 - pad / extent);
-      return (v: number) => from + ((v - low) * (to - from)) / (high - low);
-    };
-    const x = inset(0, w),
-      y = inset(1, h);
-    this.course = new Course(
-      knots.map(([u, v]) => [x(u), y(v)]),
-      w,
-      h,
-    );
+    const { start, period, dir, pad, length, phase, strokes, glide } = this.profile;
+    const controls = previous?.course.controls ?? route(this.profile, orientation);
+    this.course = new Course(controls, w, h, pad * scale);
     this.direction = dir;
     const lap = previous
       ? previous.distance / previous.course.length
-      : start + Math.floor(i / koiProfiles.length) * 0.381966;
-    this.distance = lap * this.course.length;
+      : start + rand(-0.04, 0.04) + Math.floor(i / koiProfiles.length) * 0.381966;
+    this.distance = (lap % 1) * this.course.length;
     this.cruise = (this.course.length / period) * reefConfig.koi.speed;
     this.length = length * scale;
     this.phase = previous?.phase ?? phase;
@@ -130,7 +149,7 @@ class Swimmer {
     }
   }
   step(dt: number, t: number, mouse: Pointer) {
-    const { course, i, direction: dir, scale: s } = this;
+    const { i, direction: dir, scale: s } = this;
     const rhythm = i * 1.74;
     this.phase +=
       dt *
@@ -143,6 +162,14 @@ class Swimmer {
     const pace = 1 + 0.116 * sin(t * (0.38 + i * 0.043) + rhythm) + 0.053 * cos(t * 0.86 + i);
     this.speed += (this.cruise * pace * surge - this.speed) * (1 - exp(-2.6 * dt));
     this.distance += dir * dt * this.speed;
+    if (this.distance >= this.course.length || this.distance < 0) {
+      const controls = route(this.profile, this.orientation, this.course.controls);
+      const next = new Course(controls, this.w, this.h, this.profile.pad * s);
+      this.distance += dir > 0 ? -this.course.length : next.length;
+      this.course = next;
+      this.cruise = (next.length / this.profile.period) * reefConfig.koi.speed;
+    }
+    const { course } = this;
     const p = course.at(this.distance),
       before = course.at(this.distance - dir * s),
       after = course.at(this.distance + dir * s);
@@ -235,6 +262,7 @@ export class DriftSchool {
   readonly pitch: number;
   readonly width: number;
   readonly height: number;
+  private readonly orientation: Orientation;
   private swimmers: Swimmer[];
   poses: Pose[];
   constructor(width: number, height: number, time: number, previous?: DriftSchool) {
@@ -244,9 +272,14 @@ export class DriftSchool {
     this.width = Math.ceil(w / 2) * 2;
     this.height = Math.ceil(h / 4) * 4;
     const scale = min(1, w / 120, h / 124);
+    // Mirror the whole school together to keep the opening crossings staggered.
+    this.orientation = previous?.orientation ?? {
+      flipX: Math.random() < 0.5,
+      flipY: Math.random() < 0.5,
+    };
     this.swimmers = Array.from(
       { length: reefConfig.koi.count },
-      (_, i) => new Swimmer(i, w, h, scale, previous?.swimmers[i]),
+      (_, i) => new Swimmer(i, w, h, scale, this.orientation, previous?.swimmers[i]),
     );
     this.poses = this.sample(time);
   }
