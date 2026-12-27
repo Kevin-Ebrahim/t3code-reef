@@ -8,6 +8,7 @@ import {
 } from "../../../themePalette";
 
 import { reefConfig } from "./config";
+import { blendSteps, pigments } from "./koi/markings";
 type RGB = [number, number, number];
 const rgb = converter("rgb");
 const oklch = converter("oklch");
@@ -58,6 +59,30 @@ export function reefPalette(theme: ThemeAppearance) {
   const rose = copper.map(
     (colour, i) => `color-mix(in srgb, ${colour} ${roseMix * 100}%, ${silver[i]})`,
   );
+  const koi = [copper, blue, silver, rose];
+  const tints = {
+    pearl: mix(mix(highlight, [255, 255, 255], 0.46), accent, 0.085),
+    ink: mix(canvas, mix(text, accent, 0.24), 0.33),
+    red: mix(warm, read("error"), 0.74),
+    gold: mix(accent, highlight, 0.14),
+  };
+  const shades = [0.37, 0.49, 0.64, 0.77, 0.89, 1, 1.08];
+  const coats = koi.map((base) =>
+    shades.map((light, level) => {
+      // Index zero is the unmarked fin. Each pigment follows with five coverage steps.
+      const colours = [base[level]!];
+      for (const pigment of pigments) {
+        const ink = css(
+          mix(canvas, tints[pigment], pigment === "ink" ? 0.46 + 0.58 * light : light),
+        );
+        for (let step = 1; step < blendSteps; step++) {
+          colours.push(`color-mix(in srgb, ${ink} ${(100 * step) / blendSteps}%, ${base[level]})`);
+        }
+        colours.push(ink);
+      }
+      return colours;
+    }),
+  );
   const fish = mix(canvas, text, 0.8);
   const wake = mix(accent, cool, 0.44);
   const { opacity, lightOpacity } = reefConfig.grid;
@@ -70,7 +95,8 @@ export function reefPalette(theme: ThemeAppearance) {
     fade: [css(canvas), css(canvas, 0.73), css(canvas, 0)] as const,
     minnows: [0.28, 0.42, 0.58, 0.74, 0.9].map((alpha) => css(fish, alpha)),
     wake: Array.from({ length: 6 }, (_, i) => css(wake, (0.72 * (i + 1)) / 6)),
-    koi: [copper, blue, silver, rose],
+    koi,
+    coats,
   };
 }
 export type ReefPalette = ReturnType<typeof reefPalette>;

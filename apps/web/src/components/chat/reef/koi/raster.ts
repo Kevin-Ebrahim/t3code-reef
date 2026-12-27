@@ -6,6 +6,7 @@ import { clamp } from "../simulation/math";
 import type { ReefPalette } from "../palette";
 import type { ReefPreferences } from "../preferences";
 import { CastShadow, rim, scaleLight } from "./lighting";
+import { blendSteps, marking, pigments } from "./markings";
 import { sprite } from "./sprite";
 const { sin, cos, abs, min, max } = Math;
 // Match Python's nearest-even rounding at half pixels.
@@ -14,20 +15,29 @@ const round = (v: number) =>
 const dither = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const visible = (x: number, y: number, value: number) =>
   value > 14 + dither[(y & 3) * 4 + (x & 3)]! * 6;
-const skins = koiProfiles.map(({ fins }) =>
+const skins = koiProfiles.map(({ fins }, profile) =>
   Array.from({ length: 128 }, (_, col) => {
-    const samples: { v: number; value: number; offset: number; sweep: number }[] = [];
+    const samples: { v: number; value: number; offset: number; sweep: number; pigment: number }[] =
+      [];
     for (let j = 0; j < 64; j++) {
       const value = sprite[j * 128 + col]!;
       if (value <= 25) continue;
       const v = (j / 63 - 0.5) / 2;
-      samples.push({ v, value, ...finShape(fins, col, v) });
+      const mark = marking(profile, col, v * 126);
+      samples.push({
+        v,
+        value,
+        pigment: mark === null ? -1 : pigments.indexOf(mark),
+        ...finShape(fins, col, v),
+      });
     }
     return samples;
   }),
 );
 
 export class KoiRaster {
+  private readonly weights: Uint32Array;
+  private readonly paint: Uint8Array;
   private shadow?: CastShadow;
   private readonly spark: Float32Array;
   total: Float32Array;
@@ -44,6 +54,8 @@ export class KoiRaster {
     public h: number,
   ) {
     const n = w * h;
+    this.weights = new Uint32Array(n * pigments.length);
+    this.paint = new Uint8Array(n);
     this.spark = new Float32Array(n);
     this.total = new Float32Array(n);
     this.lit = new Float32Array(n);
@@ -63,14 +75,14 @@ export class KoiRaster {
     time: number,
     field: Float32Array,
   ) {
-    const inks = palette.koi[f.colour]!;
+    const inks = palette.coats[f.colour]!;
     const columns = skins[f.colour]!;
     const spark = this.spark;
     const depth = lighting === "depth",
       caustic = lighting === "caustics";
     const { length: L, phase, body } = f;
     const bank = clamp(f.turn * 0.45, -0.35, 0.35);
-    const { total, lit, peak, w, h } = this;
+    const { total, lit, peak, w, h, weights, paint } = this;
     for (let col = 0; col < 128; col++) {
       const { cx, cy, tx, ty, nx, ny, tail, flank, sideFin, finPower, paddle, left, right } =
         bodyColumn(body, L, phase, col);
@@ -101,6 +113,10 @@ export class KoiRaster {
             spark[j]!,
             scaleLight(f, col, v, across, crown, facing, time, bank) * (value / 255),
           );
+        if (sample.pigment >= 0) {
+          const slot = j * pigments.length + sample.pigment;
+          weights[slot] = weights[slot]! + value;
+        }
         total[j] = total[j]! + value;
         lit[j] = lit[j]! + value * light;
         peak[j] = max(peak[j]!, value);
@@ -111,6 +127,20 @@ export class KoiRaster {
     const { coverage, shade, cells, occupied } = this;
     for (const j of this.touched) {
       const value = round(0.3 * peak[j]! + 0.7 * min(peak[j]!, total[j]! * area));
+      // Several skin samples land on one square. Blend the dominant mark with the base tint.
+      let best = 0,
+        pigment = 0;
+      for (let k = 0; k < pigments.length; k++) {
+        const slot = j * pigments.length + k;
+        if (weights[slot]! > best) {
+          best = weights[slot]!;
+          pigment = k;
+        }
+        weights[slot] = 0;
+      }
+      const weight = Math.fround(best / total[j]!);
+      const blend = min(blendSteps, Math.round((weight - 0.1) * 6.4));
+      paint[j] = blend > 0 ? pigment * blendSteps + blend : 0;
       coverage[j] = value;
       shade[j] = min(255, round((value * lit[j]!) / total[j]!));
       const cell = (Math.floor(j / w) >> 2) * (w >> 1) + ((j % w) >> 1);
@@ -163,9 +193,11 @@ export class KoiRaster {
       this.occupied[cell] = 0;
       if (!mask) continue;
       const level = min(6, Math.floor((Math.floor(sum / count) * 7) / 256));
-      ctx.fillStyle = inks[level]!;
+      const colours = inks[level]!;
       for (let i = 0; i < 8; i++)
         if (mask & (1 << i)) {
+          const j = (y + (i >> 1)) * w + x + (i & 1);
+          ctx.fillStyle = colours[paint[j]!]!;
           ctx.fillRect(
             (x + (i & 1) + 0.5) * pitch - size * 0.5,
             (y + (i >> 1) + 0.5) * pitch - size * 0.5,
