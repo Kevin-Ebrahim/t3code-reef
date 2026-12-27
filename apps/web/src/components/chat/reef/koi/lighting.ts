@@ -1,0 +1,139 @@
+import type { ReefPalette } from "../palette";
+import type { Pose, DriftSchool } from "../simulation/drift";
+// Resolve irregular patches in the fish's own scale coordinates.
+const { sin, cos, floor, max, min } = Math;
+export function scaleLight(
+  f: Pose,
+  col: number,
+  v: number,
+  across: number,
+  crown: number,
+  facing: number,
+  time: number,
+  bank: number,
+) {
+  if (col < 8 || col > 77 || crown <= 0) return 0;
+  const row = floor(v * 40 + 0.5);
+  const scale = floor(col / 3.6 + 0.5 * (row & 1));
+  const seed = scale * 7.41 + row * 17.86 + f.id * 31.27;
+  const roll = 0.33 * sin(f.phase * 0.57 - col * 0.068) + 0.76 * bank;
+  const facet = sin(seed * 7.35);
+  const tilt = roll * across + 0.42 * facing;
+  const beam = col * 0.097 - time * 2.45 - f.id * 1.86 + across * 0.85 - roll + facet * 0.98;
+  const sweep = max(0, cos(beam)) ** 7;
+  const flicker = max(0, cos(seed * 3.1 + time * 2.38 + tilt)) ** 15;
+  const face = max(0.07, 0.83 + tilt);
+  const polished = (0.5 + 0.5 * sin(seed * 3.87)) ** 2.6;
+  return min(1, (sweep * 1.45 + flicker * 0.84) * polished * face * (0.68 + 0.43 * crown));
+}
+
+// Project the same silhouette onto the grid. The two closer swimmers sit further off the floor.
+
+export class CastShadow {
+  private readonly mask = document.createElement("canvas");
+  private readonly soft = document.createElement("canvas");
+  constructor() {
+    this.mask.width = this.mask.height = this.soft.width = this.soft.height = 76;
+  }
+  draw(
+    ctx: CanvasRenderingContext2D,
+    indices: number[],
+    coverage: Uint8Array,
+    w: number,
+    pitch: number,
+    f: Pose,
+    time: number,
+    strength: number,
+  ) {
+    const { mask, soft } = this;
+    const m = mask.getContext("2d"),
+      s = soft.getContext("2d");
+    if (!m || !s) return;
+    const center = f.nodes[10]!,
+      x0 = Math.round(center[0]) - 38,
+      y0 = Math.round(center[1]) - 38;
+    m.clearRect(0, 0, 76, 76);
+    m.fillStyle = "#000";
+    for (const j of indices) {
+      const x = (j % w) - x0,
+        y = Math.floor(j / w) - y0;
+      m.globalAlpha = min(1, coverage[j]! / 135);
+      m.fillRect(x, y, 1, 1);
+    }
+    s.clearRect(0, 0, 76, 76);
+    const near = f.id < 2;
+    const height = (near ? 5.35 : 2.8) + 0.43 * sin(time * 0.53 + f.id);
+    s.filter = near ? "blur(1.12px)" : "blur(.76px)";
+    s.drawImage(mask, 0, 0);
+    ctx.globalAlpha = min(0.96, strength * (near ? 0.91 : 0.58));
+    ctx.drawImage(
+      soft,
+      (x0 + 0.64 * height) * pitch,
+      (y0 + 0.83 * height) * pitch,
+      76 * pitch,
+      76 * pitch,
+    );
+    ctx.globalAlpha = 1;
+  }
+}
+export function rim(k: number, w: number, coverage: Uint8Array) {
+  const left = k % w ? coverage[k - 1]! : 0,
+    above = coverage[k - w] ?? 0,
+    diagonal = k % w ? (coverage[k - w - 1] ?? 0) : 0;
+  const openings = 1 - Math.min(1, (left * 0.28 + above * 0.37 + diagonal * 0.35) / 143);
+  const support = Math.min(
+    1,
+    ((k % w === w - 1 ? 0 : coverage[k + 1]! + (coverage[k + w + 1] ?? 0)) +
+      (coverage[k + w] ?? 0)) /
+      290,
+  );
+  return openings ** 1.5 * (0.36 + 0.64 * support);
+}
+
+// A low-frequency swell folds two sets of ripples into curved bands of light.
+// Both the grid and the koi sample this same moving field at different depths.
+
+export class Caustics {
+  light = new Float32Array(0);
+  draw(
+    ctx: CanvasRenderingContext2D,
+    school: DriftSchool,
+    palette: ReefPalette,
+    t: number,
+    strength: number,
+  ) {
+    const { width: w, height: h, pitch: p } = school;
+    if (this.light.length !== w * h) this.light = new Float32Array(w * h);
+    const field = this.light;
+    for (let j = 0; j < h; j++) {
+      const a = sin(j * 0.095 + t * 0.64),
+        b = cos(j * 0.132 - t * 0.63);
+      for (let i = 0; i < w; i++) {
+        const X = i + 5.2 * a + 3.7 * sin(0.098 * i - 0.091 * j + 0.52 * t);
+        const Y = j + 5.8 * cos(0.102 * i - 0.56 * t) + 2.7 * b;
+        const wave = sin(0.151 * X + 0.143 * Y - t * 0.95 + 0.85 * sin(Y * 0.147 - t * 0.72));
+        const cross = sin(0.105 * X - 0.178 * Y + t * 0.63 + 1.1 * cos(0.154 * X + t * 0.48));
+        const focus = 1 / (1 + 24 * (wave + 0.47 * cross) ** 2);
+        const crest = 1 / (1 + 32 * (cross + 0.39 * wave) ** 2);
+        const swell = 0.54 + 0.46 * cos(i * 0.048 + j * 0.064 + t * 0.52);
+        field[j * w + i] = min(1, (focus + 0.58 * crest) * (0.42 + 0.58 * swell));
+      }
+    }
+    ctx.fillStyle = palette.surface;
+    const size = p * 0.46;
+    for (let y = 0; y < h; y++) {
+      const dy = (y / h - 0.5) * 2;
+      for (let x = 0; x < w; x++) {
+        const index = y * w + x,
+          brightness = field[index]!;
+        if (brightness < 0.14) continue;
+        const dx = (x / w - 0.5) * 2;
+        const edge = min(1, max(0, (dx * dx + dy * dy - 0.27) * 1.5));
+        if (!edge) continue;
+        ctx.globalAlpha = (brightness - 0.14) * edge * strength * 0.29;
+        ctx.fillRect((x + 0.5) * p - size / 2, (y + 0.5) * p - size / 2, size, size);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+}

@@ -1,4 +1,5 @@
 import { paintGrid } from "./grid";
+import { Caustics } from "./koi/lighting";
 import { KoiRaster } from "./koi/raster";
 import type { ReefPalette } from "./palette";
 import { clamp } from "./simulation/math";
@@ -22,6 +23,7 @@ export class ReefRenderer {
   private frameId = 0;
   private readonly fishBuckets: number[][];
   private koi?: KoiRaster;
+  private readonly caustics = new Caustics();
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -81,11 +83,16 @@ export class ReefRenderer {
     const { ctx, dpr, ch, palette } = this;
     const school = world.drift;
     if (!school) return;
-    this.depositWake(world);
-    this.diffuse(dt);
+    if (dt > 0) {
+      this.depositWake(world);
+      this.diffuse(dt);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.bg, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const strength = world.preferences.intensity / 100;
+    const lighting = strength === 0 ? "off" : world.preferences.lighting;
+    if (lighting === "caustics") this.caustics.draw(ctx, school, palette, world.time, strength);
     this.markFish(world);
     this.drawTailWake(world, school.pitch);
     this.drawWake();
@@ -97,7 +104,16 @@ export class ReefRenderer {
       this.koi = new KoiRaster(school.width, school.height);
     }
     for (const fish of school.poses) {
-      this.koi.draw(ctx, school.pitch, palette.koi[fish.colour]!, fish);
+      this.koi.draw(
+        ctx,
+        school.pitch,
+        palette,
+        fish,
+        lighting,
+        strength,
+        world.time,
+        this.caustics.light,
+      );
     }
     ctx.globalAlpha = 1;
   }

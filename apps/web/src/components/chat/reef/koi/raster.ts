@@ -3,12 +3,17 @@ import { reefConfig } from "../config";
 import type { Pose } from "../simulation/drift";
 import { bodyColumn } from "../simulation/body";
 import { clamp } from "../simulation/math";
+import type { ReefPalette } from "../palette";
+import type { ReefPreferences } from "../preferences";
+import { CastShadow, rim, scaleLight } from "./lighting";
 import { sprite } from "./sprite";
 const { sin, cos, abs, min, max } = Math;
 // Match Python's nearest-even rounding at half pixels.
 const round = (v: number) =>
   v - Math.floor(v) === 0.5 ? Math.floor((v + 0.5) / 2) * 2 : Math.round(v);
 const dither = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const visible = (x: number, y: number, value: number) =>
+  value > 14 + dither[(y & 3) * 4 + (x & 3)]! * 6;
 const columns = Array.from({ length: 128 }, (_, col) => {
   const samples: [number, number][] = [];
   for (let j = 0; j < 64; j++) {
@@ -19,6 +24,8 @@ const columns = Array.from({ length: 128 }, (_, col) => {
 });
 
 export class KoiRaster {
+  private shadow?: CastShadow;
+  private readonly spark: Float32Array;
   total: Float32Array;
   peak: Uint8Array;
   lit: Float32Array;
@@ -33,6 +40,7 @@ export class KoiRaster {
     public h: number,
   ) {
     const n = w * h;
+    this.spark = new Float32Array(n);
     this.total = new Float32Array(n);
     this.lit = new Float32Array(n);
     this.peak = new Uint8Array(n);
@@ -41,7 +49,20 @@ export class KoiRaster {
 
     this.occupied = new Uint8Array(n / 8);
   }
-  draw(ctx: CanvasRenderingContext2D, pitch: number, inks: string[], f: Pose) {
+  draw(
+    ctx: CanvasRenderingContext2D,
+    pitch: number,
+    palette: ReefPalette,
+    f: Pose,
+    lighting: ReefPreferences["lighting"],
+    strength: number,
+    time: number,
+    field: Float32Array,
+  ) {
+    const inks = palette.koi[f.colour]!;
+    const spark = this.spark;
+    const depth = lighting === "depth",
+      caustic = lighting === "caustics";
     const { length: L, phase, body } = f;
     const bank = clamp(f.turn * 0.45, -0.35, 0.35);
     const { total, lit, peak, w, h } = this;
@@ -69,6 +90,11 @@ export class KoiRaster {
         if (x < 0 || x >= w || y < 0 || y >= h) continue;
         const j = y * w + x;
         if (!total[j]!) this.touched.push(j);
+        if (lighting === "glint")
+          spark[j] = max(
+            spark[j]!,
+            scaleLight(f, col, v, across, crown, facing, time, bank) * (value / 255),
+          );
         total[j] = total[j]! + value;
         lit[j] = lit[j]! + value * light;
         peak[j] = max(peak[j]!, value);
@@ -88,9 +114,28 @@ export class KoiRaster {
       }
       peak[j] = total[j] = lit[j] = 0;
     }
-    this.touched.length = 0;
+    if (depth) {
+      this.shadow ??= new CastShadow();
+      this.shadow.draw(
+        ctx,
+        this.touched,
+        coverage,
+        w,
+        pitch,
+        f,
+        time,
+        strength * palette.shadowOpacity,
+      );
+      for (const k of this.touched) spark[k] = rim(k, w, coverage) * 0.75;
+    } else if (caustic) {
+      const offset = f.id < 2 ? 2 * w + 2 : w + 1;
+      for (const k of this.touched)
+        spark[k] = (field[k + offset] ?? 0) * (0.43 + (0.48 * coverage[k]!) / 255);
+    }
+    const baseAlpha = f.alpha * (1 - (depth ? 0.11 : caustic ? 0.075 : 0) * strength);
+    const glintAlpha = f.alpha * (f.id < 2 ? 1 : 0.71);
     const size = pitch * reefConfig.koi.dotSize;
-    ctx.globalAlpha = f.alpha;
+    ctx.globalAlpha = baseAlpha;
     for (const cell of cells) {
       const x = (cell % (w >> 1)) * 2,
         y = Math.floor(cell / (w >> 1)) * 4;
@@ -102,13 +147,12 @@ export class KoiRaster {
         const px = x + (i & 1),
           py = y + (i >> 1),
           k = py * w + px;
-        if (coverage[k]! > 14 + dither[(py & 3) * 4 + (px & 3)]! * 6) {
+        if (visible(px, py, coverage[k]!)) {
           mask |= 1 << i;
 
           sum += shade[k]!;
           count++;
         }
-        coverage[k] = 0;
       }
       this.occupied[cell] = 0;
       if (!mask) continue;
@@ -124,6 +168,23 @@ export class KoiRaster {
           );
         }
     }
+    if (lighting !== "off") {
+      ctx.fillStyle = palette.reflection;
+      for (const k of this.touched) {
+        const value = spark[k]!;
+        spark[k] = 0;
+        if (value < 0.025 || !visible(k % w, Math.floor(k / w), coverage[k]!)) continue;
+        ctx.globalAlpha = min(1, value * strength) * glintAlpha;
+        ctx.fillRect(
+          ((k % w) + 0.5) * pitch - size * 0.5,
+          (Math.floor(k / w) + 0.5) * pitch - size * 0.5,
+          size,
+          size,
+        );
+      }
+    }
+    for (const k of this.touched) coverage[k] = 0;
+    this.touched.length = 0;
     cells.length = 0;
   }
 }

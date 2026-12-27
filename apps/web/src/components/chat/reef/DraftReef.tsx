@@ -3,8 +3,9 @@ import { useEffect, useRef } from "react";
 import { getRenderedAppearance, subscribeRenderedAppearance } from "../../../hooks/useTheme";
 import { ReefEngine } from "./engine";
 import { reefPalette } from "./palette";
+import { readReefPreferences, subscribeReefPreferences } from "./preferences";
 
-export function DraftReef({ active }: { active: boolean }) {
+export function DraftReef({ active, preview = false }: { active: boolean; preview?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The draft owns the engine's canvas, animation loop and pointer listeners.
@@ -16,13 +17,19 @@ export function DraftReef({ active }: { active: boolean }) {
     canvas.className = "block size-full";
     canvas.style.fontFamily = '"Geist Mono", ui-monospace, Menlo, monospace';
     layer.replaceChildren(canvas);
-    const reef = new ReefEngine(canvas, reefPalette(getRenderedAppearance()));
+    const reef = new ReefEngine(
+      canvas,
+      reefPalette(getRenderedAppearance()),
+      readReefPreferences(),
+    );
+    const stopPreferences = subscribeReefPreferences((value) => reef.setPreferences(value));
     // Two Omarchy themes can share a mode. Repaint without resetting the swim.
     const unsubscribe = subscribeRenderedAppearance(() => {
       reef.setPalette(reefPalette(getRenderedAppearance()));
     });
 
     return () => {
+      stopPreferences();
       unsubscribe();
       reef.destroy();
       if (
@@ -50,8 +57,9 @@ export function DraftReef({ active }: { active: boolean }) {
       className="pointer-events-none absolute inset-0 isolate overflow-hidden bg-background empty:hidden"
       style={{
         // Inverse alpha of the reference demo's central pool.
-        maskImage:
-          "radial-gradient(ellipse 42% 32% at 50% 50%, rgb(0 0 0 / 10%), rgb(0 0 0 / 50%) 55%, black)",
+        maskImage: preview
+          ? "none"
+          : "radial-gradient(ellipse 42% 32% at 50% 50%, rgb(0 0 0 / 10%), rgb(0 0 0 / 50%) 55%, black)",
       }}
     />
   );

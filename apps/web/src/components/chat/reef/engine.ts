@@ -2,12 +2,13 @@ import { observeResize } from "~/lib/observeResize";
 import { ReefRenderer } from "./renderer";
 import { World } from "./simulation/world";
 import type { ReefPalette } from "./palette";
+import type { ReefPreferences } from "./preferences";
 
 const STEP = 1 / 60;
 const MAX_STEPS = 4;
 
 export class ReefEngine {
-  private readonly world = new World();
+  private readonly world: World;
   private readonly renderer: ReefRenderer;
   private raf = 0;
   private last = 0;
@@ -21,7 +22,9 @@ export class ReefEngine {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     palette: ReefPalette,
+    preferences: ReefPreferences,
   ) {
+    this.world = new World(preferences);
     this.renderer = new ReefRenderer(canvas, palette);
     this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -44,6 +47,11 @@ export class ReefEngine {
       if (!this.disposed && this.reducedMotion.matches) this.drawStill();
     });
     this.schedule();
+  }
+
+  setPreferences(value: ReefPreferences) {
+    this.world.setPreferences(value);
+    this.renderer.render(this.world, 0);
   }
 
   setPalette(palette: ReefPalette) {

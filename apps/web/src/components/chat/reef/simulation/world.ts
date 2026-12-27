@@ -1,4 +1,5 @@
 // Minnow schooling adapted from ascii-sharks (fff1af0). See ../LICENSE.
+import type { ReefPreferences } from "../preferences";
 import { reefConfig } from "../config";
 import { TailWake } from "./wake";
 import { Detour } from "./shoal";
@@ -31,6 +32,19 @@ const FISH_FLEE_K = 1100;
 const BLIND_COS = -0.6; // ~127° either side of the heading is visible
 
 export class World {
+  constructor(public preferences: ReefPreferences) {}
+
+  setPreferences(next: ReefPreferences) {
+    const previous = this.preferences;
+    this.preferences = next;
+    if (!this.width) return;
+    if (next.minnows !== previous.minnows) this.populate();
+    if (!next.wakes) this.wake.flecks.length = 0;
+    if (previous.shoal && !next.shoal) {
+      for (const fish of this.fish) fish.detour = new Detour();
+    }
+  }
+
   width = 0;
   height = 0;
   time = 0;
@@ -65,7 +79,7 @@ export class World {
     this.foreignSep = cellW * 3;
 
     if (first || this.fish.length === 0) {
-      this.seed();
+      this.populate();
       return;
     }
     for (const f of this.fish) {
@@ -75,10 +89,10 @@ export class World {
     }
   }
 
-  private seed() {
+  private populate() {
     const { width: W, height: H } = this;
-    const total = Math.max(0, Math.floor(reefConfig.minnows.count));
-    this.fish = [];
+    const total = this.preferences.minnows;
+    if (this.fish.length > total) this.fish.length = total;
     const add = (fish: Pick<Fish, "x" | "y" | "vx" | "vy" | "species" | "millDir">) => {
       this.fish.push({
         ...fish,
@@ -96,20 +110,20 @@ export class World {
       [0.78, 0.26, -1, 0],
       [0.67, 0.8, -1, 3],
     ] as const;
-    for (const [cx, cy, dir, species] of sites) {
+    while (this.fish.length < Math.min(total, sites.length * 12)) {
+      const [cx, cy, dir, species] = sites[Math.floor(this.fish.length / 12)]!;
       const space = Math.min(this.sepX[species]!, W * 0.04, H * 0.036);
-      for (let j = 0; j < 12 && this.fish.length < total; j++) {
-        const row = Math.floor(j / 4) - 1,
-          column = (j % 4) - 1.5;
-        add({
-          x: cx * W + space * (column * 1.2 + row * 0.6 + rand(-0.28, 0.28)),
-          y: cy * H + space * (row + rand(-0.28, 0.28) + dir * column * 0.21),
-          vx: dir * SPECIES[species]!.cruise,
-          vy: rand(-7, 7),
-          species,
-          millDir: dir,
-        });
-      }
+      const j = this.fish.length % 12;
+      const row = Math.floor(j / 4) - 1,
+        column = (j % 4) - 1.5;
+      add({
+        x: cx * W + space * (column * 1.2 + row * 0.6 + rand(-0.28, 0.28)),
+        y: cy * H + space * (row + rand(-0.28, 0.28) + dir * column * 0.21),
+        vx: dir * SPECIES[species]!.cruise,
+        vy: rand(-7, 7),
+        species,
+        millDir: dir,
+      });
     }
     while (this.fish.length < total) {
       const species = pickSpecies();
@@ -141,7 +155,8 @@ export class World {
     if (!school) return;
     school.step(dt, this.time, this.pointer);
     const near = school.poses.filter((koi) => koi.id < 2);
-    this.wake.step(near, dt);
+    if (this.preferences.wakes) this.wake.step(near, dt);
+    if (!this.preferences.shoal) return;
     for (const fish of this.fish) fish.detour.step(fish, near, school.pitch, dt);
   }
   private rebuildHash() {

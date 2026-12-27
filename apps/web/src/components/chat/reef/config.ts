@@ -1,7 +1,7 @@
 // Counts are whole numbers. Extra koi reuse the routes with a different starting point.
 export const reefConfig = {
   koi: { count: 4, speed: 1, cursorAvoidance: true, dotSize: 0.63 },
-  minnows: { count: 84, cursorAvoidance: true },
+  minnows: { cursorAvoidance: true },
   colours: { coolHueShift: -36, warmTint: 0.78, coolTint: 0.72, silverTint: 0.34, roseMix: 0.55 },
   grid: { opacity: 0.032, lightOpacity: 0.04, fadeCenter: true },
 };

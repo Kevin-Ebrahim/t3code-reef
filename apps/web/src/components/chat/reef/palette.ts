@@ -62,6 +62,9 @@ export function reefPalette(theme: ThemeAppearance) {
   const wake = mix(accent, cool, 0.44);
   const { opacity, lightOpacity } = reefConfig.grid;
   return {
+    reflection: css(mix(highlight, [255, 255, 255], 0.86)),
+    surface: css(mix(highlight, accent, 0.17)),
+    shadowOpacity: theme === "dark" ? 1 : 0.32,
     background: css(canvas),
     grid: theme === "dark" ? css([255, 255, 255], opacity) : css([0, 0, 0], lightOpacity),
     fade: [css(canvas), css(canvas, 0.73), css(canvas, 0)] as const,
