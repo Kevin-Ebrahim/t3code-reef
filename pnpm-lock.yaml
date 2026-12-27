@@ -1478,8 +1478,8 @@ importers:
         specifier: ^3.31.3
         version: 3.31.3
       ascii-sharks:
-        specifier: file:deps/ascii-sharks-0.1.0-fff1af0a.tgz
-        version: file:apps/web/deps/ascii-sharks-0.1.0-fff1af0a.tgz
+        specifier: file:deps/ascii-sharks-0.1.0-t3.1-e03266a5.tgz
+        version: file:apps/web/deps/ascii-sharks-0.1.0-t3.1-e03266a5.tgz
       canvas-confetti:
         specifier: 1.9.4
         version: 1.9.4
@@ -9198,9 +9198,9 @@ packages:
   asap@2.0.6:
     resolution: {integrity: sha512-BSHWgDSAiKs50o2Re8ppvp3seVHXSRM44cdSsT9FfNEUUZLOGWVCsiWaRPWM1Znn+mqZ1OfVZ3z3DWEzSp7hRA==}
 
-  ascii-sharks@file:apps/web/deps/ascii-sharks-0.1.0-fff1af0a.tgz:
-    resolution: {integrity: sha512-W33be6KC/cax3ry3TU6/GXM81Nx1DAtac+l8Hh8sVM2Php1RiBdfoNl6qV+gYay8SnTAiqX6Sf8YBmpsuceIMA==, tarball: file:apps/web/deps/ascii-sharks-0.1.0-fff1af0a.tgz}
-    version: 0.1.0
+  ascii-sharks@file:apps/web/deps/ascii-sharks-0.1.0-t3.1-e03266a5.tgz:
+    resolution: {integrity: sha512-opaSW2bP0KH325AiWWf29IRGLz5X75jxQHoZKZSGh9aEKAx9AMqdNRpoae92Q4ghDeSd0qS9njNIYOGrsnTwrw==, tarball: file:apps/web/deps/ascii-sharks-0.1.0-t3.1-e03266a5.tgz}
+    version: 0.1.0-t3.1
 
   asn1js@3.0.10:
     resolution: {integrity: sha512-S2s3aOytiKdFRdulw2qPE51MzjzVOisppcVv7jVFR+Kw0kxwvFrDcYA0h7Ndqbmj0HkMIXYWaoj7fli8kgx1eg==}
@@ -20718,7 +20718,7 @@ snapshots:
 
   asap@2.0.6: {}
 
-  ascii-sharks@file:apps/web/deps/ascii-sharks-0.1.0-fff1af0a.tgz: {}
+  ascii-sharks@file:apps/web/deps/ascii-sharks-0.1.0-t3.1-e03266a5.tgz: {}
 
   asn1js@3.0.10:
     dependencies:
