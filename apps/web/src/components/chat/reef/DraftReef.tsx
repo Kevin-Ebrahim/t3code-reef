@@ -54,12 +54,12 @@ export function DraftReef({ active, preview = false }: { active: boolean; previe
       ref={host}
       aria-hidden="true"
       data-draft-reef=""
-      className="pointer-events-none absolute inset-0 isolate overflow-hidden bg-background empty:hidden"
+      className="pointer-events-none absolute inset-0 isolate overflow-hidden bg-background empty:hidden [--reef-heading:calc(50%-7rem)] [@media(max-height:34rem)]:[--reef-heading:calc(100%-15rem)]"
       style={{
-        // Inverse alpha of the reference demo's central pool.
+        // Mirror the draft headline's two positions. The composer glass hides the fish itself.
         maskImage: preview
           ? "none"
-          : "radial-gradient(ellipse 42% 32% at 50% 50%, rgb(0 0 0 / 10%), rgb(0 0 0 / 50%) 55%, black)",
+          : "radial-gradient(ellipse 21rem 7rem at 50% var(--reef-heading), rgb(0 0 0 / 8%) 20%, rgb(0 0 0 / 18%) 52%, black)",
       }}
     />
   );

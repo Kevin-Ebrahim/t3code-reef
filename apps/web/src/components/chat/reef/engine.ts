@@ -130,6 +130,11 @@ export class ReefEngine {
   }
 
   private onPointerMove = (e: PointerEvent) => {
+    // Moving over the composer should not divert a fish passing underneath.
+    if (e.target instanceof Element && e.target.closest('[data-slot="composer-shell"]')) {
+      this.onPointerLeave();
+      return;
+    }
     const { x, y, inside } = this.toLocal(e);
     const p = this.world.pointer;
     p.x = x;
