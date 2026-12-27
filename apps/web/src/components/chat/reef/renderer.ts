@@ -94,7 +94,7 @@ export class ReefRenderer {
     if (!this.koi || this.koi.w !== school.width || this.koi.h !== school.height) {
       this.koi = new KoiRaster(school.width, school.height);
     }
-    for (const fish of school.poses(world.time)) {
+    for (const fish of school.poses) {
       this.koi.draw(ctx, school.pitch, palette.koi[fish.colour]!, fish);
     }
     ctx.globalAlpha = 1;
@@ -110,8 +110,9 @@ export class ReefRenderer {
   private depositWake(world: World) {
     const { energy } = this;
     for (const f of world.fish) {
-      const i = this.cellIndex(f.x, f.y);
-      if (i >= 0) energy[i] = Math.min(1.6, energy[i]! + 0.012 + f.alarm * 0.03);
+      const i = this.cellIndex(f.x + f.detour.x, f.y + f.detour.y);
+      if (i >= 0)
+        energy[i] = Math.min(1.6, energy[i]! + 0.012 + Math.max(f.alarm, f.detour.glint) * 0.03);
     }
     if (world.pointer.active) {
       const col = Math.floor(world.pointer.x / this.cw);
@@ -171,11 +172,12 @@ export class ReefRenderer {
     for (let pass = 0; pass < 2; pass++) {
       for (const f of world.fish) {
         if ((f.depth > 0.78 ? 0 : 1) !== pass) continue;
-        const i = this.cellIndex(f.x, f.y);
+        const i = this.cellIndex(f.x + f.detour.x, f.y + f.detour.y);
         if (i < 0 || fishStamp[i] === frame) continue;
         fishStamp[i] = frame;
         const glint = clamp(Math.abs(f.turn) / 3.5, 0, 1);
-        const v = 0.3 + (0.4 * (f.depth - 0.55)) / 0.45 + 0.3 * Math.max(glint, f.alarm);
+        const v =
+          0.3 + (0.4 * (f.depth - 0.55)) / 0.45 + 0.3 * Math.max(glint, f.alarm, f.detour.glint);
         fishBuckets[clamp(Math.floor(v * fishBuckets.length), 0, fishBuckets.length - 1)]!.push(i);
       }
     }

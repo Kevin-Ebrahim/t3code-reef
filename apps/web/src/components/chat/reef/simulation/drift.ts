@@ -6,6 +6,7 @@ export const KOI_NODES = 20;
 const angle = (n: number) => Math.atan2(sin(n), cos(n));
 type Point = [number, number];
 export type Pose = {
+  id: number;
   nodes: Point[];
   length: number;
   phase: number;
@@ -225,6 +226,7 @@ class Swimmer {
     const turn = (bend * this.speed * (KOI_NODES - 1)) / this.length;
     const alpha = this.profile.alpha + this.profile.variation * sin(0.31 * t + i * 2.26);
     return {
+      id: i,
       nodes,
       turn,
       colour: i % koiProfiles.length,
@@ -243,7 +245,8 @@ export class DriftSchool {
   readonly width: number;
   readonly height: number;
   private swimmers: Swimmer[];
-  constructor(width: number, height: number, previous?: DriftSchool) {
+  poses: Pose[];
+  constructor(width: number, height: number, time: number, previous?: DriftSchool) {
     this.pitch = clamp(min(width, height) / 116, 2.8, 6.8);
     const w = width / this.pitch,
       h = height / this.pitch;
@@ -254,6 +257,7 @@ export class DriftSchool {
       { length: reefConfig.koi.count },
       (_, i) => new Swimmer(i, w, h, scale, previous?.swimmers[i]),
     );
+    this.poses = this.sample(time);
   }
   step(dt: number, time: number, pointer: Pointer) {
     const mouse = {
@@ -262,8 +266,9 @@ export class DriftSchool {
       active: pointer.active && reefConfig.koi.cursorAvoidance,
     };
     for (const fish of this.swimmers) fish.step(dt, time, mouse);
+    this.poses = this.sample(time);
   }
-  poses(time: number) {
+  private sample(time: number) {
     return this.swimmers.map((fish) => fish.pose(time)).sort((a, b) => a.alpha - b.alpha);
   }
 }

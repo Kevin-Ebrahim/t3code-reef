@@ -1,9 +1,11 @@
 // Minnow schooling adapted from ascii-sharks (fff1af0). See ../LICENSE.
 import { reefConfig } from "../config";
+import { Detour } from "./shoal";
 import { DriftSchool } from "./drift";
 import { angleDiff, clamp, current, rand, randInt, TAU } from "./math";
 import { pickSpecies, SPECIES } from "./species";
 export interface Fish {
+  detour: Detour;
   x: number;
   y: number;
   vx: number;
@@ -49,7 +51,7 @@ export class World {
   resize(width: number, height: number, cellW: number, cellH: number) {
     const first = this.width === 0;
     if (width !== this.width || height !== this.height) {
-      this.drift = new DriftSchool(width, height, this.drift);
+      this.drift = new DriftSchool(width, height, this.time, this.drift);
     }
     this.width = width;
     this.height = height;
@@ -64,6 +66,7 @@ export class World {
       return;
     }
     for (const f of this.fish) {
+      f.detour = new Detour();
       f.x = clamp(f.x, 0, width);
       f.y = clamp(f.y, 0, height);
     }
@@ -73,6 +76,38 @@ export class World {
     const { width: W, height: H } = this;
     const total = Math.max(0, Math.floor(reefConfig.minnows.count));
     this.fish = [];
+    const add = (fish: Pick<Fish, "x" | "y" | "vx" | "vy" | "species" | "millDir">) => {
+      this.fish.push({
+        ...fish,
+        detour: new Detour(),
+        alarm: 0,
+        phase: rand(0, TAU),
+        turn: 0,
+        depth: rand(0.55, 1),
+      });
+    };
+    // Offset small schools around the perimeter so the composer stays quiet.
+    const sites = [
+      [0.21, 0.74, 1, 2],
+      [0.16, 0.36, 1, 1],
+      [0.78, 0.26, -1, 0],
+      [0.67, 0.8, -1, 3],
+    ] as const;
+    for (const [cx, cy, dir, species] of sites) {
+      const space = Math.min(this.sepX[species]!, W * 0.04, H * 0.036);
+      for (let j = 0; j < 12 && this.fish.length < total; j++) {
+        const row = Math.floor(j / 4) - 1,
+          column = (j % 4) - 1.5;
+        add({
+          x: cx * W + space * (column * 1.2 + row * 0.6 + rand(-0.28, 0.28)),
+          y: cy * H + space * (row + rand(-0.28, 0.28) + dir * column * 0.21),
+          vx: dir * SPECIES[species]!.cruise,
+          vy: rand(-7, 7),
+          species,
+          millDir: dir,
+        });
+      }
+    }
     while (this.fish.length < total) {
       const species = pickSpecies();
       const sp = SPECIES[species]!;
@@ -83,16 +118,12 @@ export class World {
       // Mostly level headings: fish cruise sideways far more than up or down.
       const dir = (Math.random() < 0.5 ? 0 : Math.PI) + rand(-0.5, 0.5);
       for (let k = 0; k < size; k++) {
-        this.fish.push({
+        add({
           x: cx + rand(-1, 1) * this.sepX[species]! * Math.sqrt(size),
           y: cy + rand(-1, 1) * this.sepY[species]! * Math.sqrt(size) * 0.6,
           vx: Math.cos(dir) * sp.cruise,
           vy: Math.sin(dir) * sp.cruise,
           species,
-          alarm: 0,
-          phase: rand(0, TAU),
-          turn: 0,
-          depth: rand(0.55, 1),
           millDir,
         });
       }
@@ -103,7 +134,11 @@ export class World {
     this.time += dt;
     this.rebuildHash();
     this.stepFish(dt);
-    this.drift?.step(dt, this.time, this.pointer);
+    const school = this.drift;
+    if (!school) return;
+    school.step(dt, this.time, this.pointer);
+    const near = school.poses.filter((koi) => koi.id < 2);
+    for (const fish of this.fish) fish.detour.step(fish, near, school.pitch, dt);
   }
   private rebuildHash() {
     const size = this.perception;
