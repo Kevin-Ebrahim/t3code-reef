@@ -1,8 +1,8 @@
 import "@fontsource/geist-mono/latin-600.css";
-import { OceanEngine } from "ascii-sharks";
 import { useEffect, useRef } from "react";
-import { getRenderedAppearance, subscribeRenderedAppearance } from "../../hooks/useTheme";
-import { reefPalette } from "./reefPalette";
+import { getRenderedAppearance, subscribeRenderedAppearance } from "../../../hooks/useTheme";
+import { ReefEngine } from "./engine";
+import { reefPalette } from "./palette";
 
 export function DraftReef({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null);
@@ -16,23 +16,15 @@ export function DraftReef({ active }: { active: boolean }) {
     canvas.className = "block size-full";
     canvas.style.fontFamily = '"Geist Mono", ui-monospace, Menlo, monospace';
     layer.replaceChildren(canvas);
-    const ocean = new OceanEngine(canvas, [], {
-      theme: getRenderedAppearance(),
-      drift: true,
-      fish: 36,
+    const reef = new ReefEngine(canvas, reefPalette(getRenderedAppearance()));
+    // Two Omarchy themes can share a mode. Repaint without resetting the swim.
+    const unsubscribe = subscribeRenderedAppearance(() => {
+      reef.setPalette(reefPalette(getRenderedAppearance()));
     });
-    // Omarchy can change colours while staying in dark mode. Keep the existing swim in progress.
-    const repaint = () => {
-      const theme = getRenderedAppearance();
-      ocean.renderer.setTheme(theme, reefPalette(theme));
-      ocean.renderer.render(ocean.world, 0);
-    };
-    repaint();
-    const unsubscribe = subscribeRenderedAppearance(repaint);
 
     return () => {
       unsubscribe();
-      ocean.destroy();
+      reef.destroy();
       if (
         !canvas.isConnected ||
         document.hidden ||

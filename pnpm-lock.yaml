@@ -1477,9 +1477,6 @@ importers:
       '@tiptap/starter-kit':
         specifier: ^3.31.3
         version: 3.31.3
-      ascii-sharks:
-        specifier: file:deps/ascii-sharks-0.1.0-t3.2-d32a59cf.tgz
-        version: file:apps/web/deps/ascii-sharks-0.1.0-t3.2-d32a59cf.tgz
       canvas-confetti:
         specifier: 1.9.4
         version: 1.9.4
@@ -9197,10 +9194,6 @@ packages:
 
   asap@2.0.6:
     resolution: {integrity: sha512-BSHWgDSAiKs50o2Re8ppvp3seVHXSRM44cdSsT9FfNEUUZLOGWVCsiWaRPWM1Znn+mqZ1OfVZ3z3DWEzSp7hRA==}
-
-  ascii-sharks@file:apps/web/deps/ascii-sharks-0.1.0-t3.2-d32a59cf.tgz:
-    resolution: {integrity: sha512-4N6BsCzFKQ6zqr7icXbyS7w3UysgoH90BkEJKWxkecBi6UJ1pXxJ+UiWpm+zdSZWIJmaepe5FnU8/duK+9QGmg==, tarball: file:apps/web/deps/ascii-sharks-0.1.0-t3.2-d32a59cf.tgz}
-    version: 0.1.0-t3.2
 
   asn1js@3.0.10:
     resolution: {integrity: sha512-S2s3aOytiKdFRdulw2qPE51MzjzVOisppcVv7jVFR+Kw0kxwvFrDcYA0h7Ndqbmj0HkMIXYWaoj7fli8kgx1eg==}
@@ -20717,8 +20710,6 @@ snapshots:
   aria-query@5.3.2: {}
 
   asap@2.0.6: {}
-
-  ascii-sharks@file:apps/web/deps/ascii-sharks-0.1.0-t3.2-d32a59cf.tgz: {}
 
   asn1js@3.0.10:
     dependencies:

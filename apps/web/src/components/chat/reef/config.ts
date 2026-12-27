@@ -2,6 +2,7 @@
 export const reefConfig = {
   koi: { count: 4, speed: 1, cursorAvoidance: true, dotSize: 0.63 },
   minnows: { count: 36, cursorAvoidance: true },
+  colours: { coolHueShift: -36, warmTint: 0.78, coolTint: 0.72, silverTint: 0.34, roseMix: 0.55 },
   grid: { opacity: 0.032, lightOpacity: 0.04, fadeCenter: true },
 };
 
