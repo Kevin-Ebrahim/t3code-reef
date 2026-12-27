@@ -1,14 +1,8 @@
 import "@fontsource/geist-mono/latin-600.css";
-import { OceanEngine, type SharkSpec } from "ascii-sharks";
+import { OceanEngine } from "ascii-sharks";
 import { useEffect, useRef } from "react";
 import { getRenderedAppearance, subscribeRenderedAppearance } from "../../hooks/useTheme";
 import { reefPalette } from "./reefPalette";
-
-const sharks: SharkSpec[] = [
-  { kind: "greathammer", size: 0.95 },
-  { kind: "whale", size: 0.88 },
-  { kind: "thresher", size: 0.85 },
-];
 
 export function DraftReef({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null);
@@ -22,13 +16,10 @@ export function DraftReef({ active }: { active: boolean }) {
     canvas.className = "block size-full";
     canvas.style.fontFamily = '"Geist Mono", ui-monospace, Menlo, monospace';
     layer.replaceChildren(canvas);
-    // Keep 40% of the demo's area-based population, including its lower and upper limits.
-    const { width, height } = canvas.getBoundingClientRect();
-    const fish = Math.max(34, Math.min(136, Math.round((width * height) / 11000)));
-    const ocean = new OceanEngine(canvas, sharks, {
+    const ocean = new OceanEngine(canvas, [], {
       theme: getRenderedAppearance(),
-      contain: true,
-      fish,
+      drift: true,
+      fish: 36,
     });
     // Omarchy can change colours while staying in dark mode. Keep the existing swim in progress.
     const repaint = () => {
