@@ -385,6 +385,16 @@ const SETTINGS_SEARCH_ITEMS = [
     targetId: "appearance",
   },
   {
+    id: "reef",
+    title: msg("Reef"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg(
+        "pond koi minnows fish lighting glint depth caustics intensity tail wakes school interaction",
+      ),
+    ],
+  },
+  {
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
     title: msg("Contrast"),
