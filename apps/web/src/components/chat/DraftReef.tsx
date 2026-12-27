@@ -1,7 +1,8 @@
 import "@fontsource/geist-mono/latin-600.css";
 import { OceanEngine, type SharkSpec } from "ascii-sharks";
 import { useEffect, useRef } from "react";
-import { useRenderedAppearance } from "../../hooks/useTheme";
+import { getRenderedAppearance, subscribeRenderedAppearance } from "../../hooks/useTheme";
+import { reefPalette } from "./reefPalette";
 
 const sharks: SharkSpec[] = [
   { kind: "greathammer", size: 0.95 },
@@ -11,7 +12,6 @@ const sharks: SharkSpec[] = [
 
 export function DraftReef({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null);
-  const theme = useRenderedAppearance();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The draft owns the engine's canvas, animation loop and pointer listeners.
   useEffect(() => {
@@ -21,15 +21,26 @@ export function DraftReef({ active }: { active: boolean }) {
     const canvas = document.createElement("canvas");
     canvas.className = "block size-full";
     canvas.style.fontFamily = '"Geist Mono", ui-monospace, Menlo, monospace';
-    // Blend the demo's black or paper background into T3 without retinting the engine's palette.
-    canvas.style.mixBlendMode = theme === "dark" ? "screen" : "multiply";
     layer.replaceChildren(canvas);
     // Keep 40% of the demo's area-based population, including its lower and upper limits.
     const { width, height } = canvas.getBoundingClientRect();
     const fish = Math.max(34, Math.min(136, Math.round((width * height) / 11000)));
-    const ocean = new OceanEngine(canvas, sharks, { theme, contain: true, fish });
+    const ocean = new OceanEngine(canvas, sharks, {
+      theme: getRenderedAppearance(),
+      contain: true,
+      fish,
+    });
+    // Omarchy can change colours while staying in dark mode. Keep the existing swim in progress.
+    const repaint = () => {
+      const theme = getRenderedAppearance();
+      ocean.renderer.setTheme(theme, reefPalette(theme));
+      ocean.renderer.render(ocean.world, 0);
+    };
+    repaint();
+    const unsubscribe = subscribeRenderedAppearance(repaint);
 
     return () => {
+      unsubscribe();
       ocean.destroy();
       if (
         !canvas.isConnected ||
@@ -46,7 +57,7 @@ export function DraftReef({ active }: { active: boolean }) {
       });
       fade.onfinish = () => canvas.remove();
     };
-  }, [active, theme]);
+  }, [active]);
 
   return (
     <div
