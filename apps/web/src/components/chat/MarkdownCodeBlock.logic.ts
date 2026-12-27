@@ -1,4 +1,5 @@
 import { Children, isValidElement, type ReactNode } from "react";
+import { decodeHTMLStrict } from "entities";
 import type { Element } from "hast";
 
 import type { DiffThemeName } from "../../lib/diffRendering";
@@ -59,18 +60,82 @@ export function extractFenceTitle(meta: string | undefined): string | null {
   );
 }
 
-// Markdown reads `\.` and `\_` as escapes, so `C:\repo\.env` arrives as `C:\repo.env`. A backslash
-// that survived marks a Windows path; a lone escape such as `a\_b.ts` and a doubled `C:\\a` stay decoded.
+const FENCE_OPENING_META_REGEX = /^[ \t]*(?:`{3,}|~{3,})[ \t]*\S+[ \t]+(.+)$/;
+const FENCE_META_UNIT_REGEX = /[^\s="']+=(?:"[^"]*"|'[^']*')|\S+/g;
+const FENCE_QUOTED_ATTR_VALUE_REGEX = /^[^\s="']+=(?:"([^"]*)"|'([^']*)')$/;
+const FENCE_UNQUOTED_ATTR_VALUE_REGEX = /^[^\s="']+=(.*)$/;
+const FENCE_INFO_ESCAPE_OR_ENTITY_REGEX =
+  /\\([!-/:-@[-`{-~])|(&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)/g;
+const WINDOWS_PATH_PREFIX_REGEX = /^(?:[A-Za-z]:|\.{1,2})\\/;
+const SURVIVING_BACKSLASH_REGEX = /\\(?![!-/:-@[-`{-~]|$)/;
+
+function decodeFenceEntity(entity: string): string {
+  if (!entity.startsWith("&#")) return decodeHTMLStrict(entity);
+  const isHex = entity[2] === "x" || entity[2] === "X";
+  const codePoint = Number.parseInt(entity.slice(isHex ? 3 : 2, -1), isHex ? 16 : 10);
+  if (
+    !Number.isFinite(codePoint) ||
+    codePoint <= 0 ||
+    codePoint > 0x10ffff ||
+    (codePoint >= 0xd800 && codePoint <= 0xdfff)
+  ) {
+    return "\uFFFD";
+  }
+  return String.fromCodePoint(codePoint);
+}
+
+function decodeFenceInfo(raw: string, keepBackslashEscapes = false): string {
+  return raw.replace(
+    FENCE_INFO_ESCAPE_OR_ENTITY_REGEX,
+    (match, escaped: string | undefined, entity: string | undefined) => {
+      if (escaped !== undefined) return keepBackslashEscapes ? match : escaped;
+      if (entity !== undefined) return decodeFenceEntity(entity);
+      return match;
+    },
+  );
+}
+
+function fenceMetaUnitValue(unit: string): { value: string; isAttr: boolean } {
+  const quoted = FENCE_QUOTED_ATTR_VALUE_REGEX.exec(unit);
+  if (quoted) return { value: quoted[1] ?? quoted[2] ?? "", isAttr: true };
+  const unquoted = FENCE_UNQUOTED_ATTR_VALUE_REGEX.exec(unit);
+  if (unquoted) return { value: unquoted[1] ?? "", isAttr: true };
+  return { value: unit, isAttr: false };
+}
+
+function isWindowsPathValue(value: string): boolean {
+  if (!value.includes("\\") || value.includes("\\\\")) return false;
+  return WINDOWS_PATH_PREFIX_REGEX.test(value) || SURVIVING_BACKSLASH_REGEX.test(value);
+}
+
+// Markdown reads `\.` and `\_` as escapes, so `C:\repo\.env` and `title="C:\Program Files\.env"`
+// arrive without those backslashes. Restore single backslashes in Windows path units while
+// leaving lone escapes such as `a\_b.ts` and doubled `C:\\a` decoded.
 function restoreWindowsPaths(meta: string, info: string): string {
-  const written = new Map(
-    info
-      .split(/\s+/)
-      .filter((token) => token.includes("\\") && !token.includes("\\\\"))
-      .map((token) => [token.replace(/\\([!-/:-@[-`{-~])/g, "$1"), token]),
-  );
-  return meta.replace(/\S+/g, (token) =>
-    token.includes("\\") ? (written.get(token) ?? token) : token,
-  );
+  const rawMeta = FENCE_OPENING_META_REGEX.exec(info)?.[1]?.trim();
+  if (!rawMeta || !rawMeta.includes("\\")) return meta;
+  if (decodeFenceInfo(rawMeta).trim() !== meta) return meta;
+  let afterUnquotedWindowsPath = false;
+  return rawMeta
+    .replace(FENCE_META_UNIT_REGEX, (unit) => {
+      const { value, isAttr } = fenceMetaUnitValue(unit);
+      const keepBackslashes =
+        isWindowsPathValue(value) ||
+        (afterUnquotedWindowsPath && !isAttr && value.includes("\\") && !value.includes("\\\\"));
+      if (!isAttr && keepBackslashes && WINDOWS_PATH_START_REGEX.test(value)) {
+        afterUnquotedWindowsPath = true;
+      }
+      return decodeFenceInfo(unit, keepBackslashes);
+    })
+    .trim();
+}
+
+function lineEndOffset(text: string, start: number): number {
+  for (let i = start; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 10 || code === 13) return i;
+  }
+  return text.length;
 }
 
 export function extractPreCodeMeta(node: unknown, text: string): string | undefined {
@@ -90,10 +155,12 @@ export function extractPreCodeMeta(node: unknown, text: string): string | undefi
   );
   const meta = codeNode?.properties?.dataCodeMeta ?? codeNode?.data?.meta;
   if (typeof meta !== "string" || meta.trim().length === 0) return undefined;
+  const trimmedMeta = meta.trim();
   const start = pre?.position?.start.offset;
-  if (start === undefined || !meta.includes("\\")) return meta.trim();
-  const lineEnd = text.indexOf("\n", start);
-  return restoreWindowsPaths(meta.trim(), text.slice(start, lineEnd === -1 ? undefined : lineEnd));
+  if (start === undefined) return trimmedMeta;
+  const info = text.slice(start, lineEndOffset(text, start));
+  if (!info.includes("\\")) return trimmedMeta;
+  return restoreWindowsPaths(trimmedMeta, info);
 }
 
 function lineBreakCount(text: string) {
