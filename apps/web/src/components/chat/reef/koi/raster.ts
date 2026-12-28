@@ -93,7 +93,7 @@ export class KoiRaster {
     lighting: ReefPreferences["lighting"],
     strength: number,
     time: number,
-    field: Float32Array,
+    field: Float32Array | undefined,
   ) {
     const inks = palette.coats[f.colour]!;
     const buckets = (this.paintBuckets ??= inks.map((row) => row.map<number[]>(() => [])));
@@ -190,7 +190,7 @@ export class KoiRaster {
         strength * palette.shadowOpacity,
       );
       for (const k of this.touched) spark[k] = rim(k, w, coverage) * 0.75;
-    } else if (caustic) {
+    } else if (field) {
       const offset = f.id < 2 ? 2 * w + 2 : w + 1;
       for (const k of this.touched)
         spark[k] = (field[k + offset] ?? 0) * (0.43 + (0.48 * coverage[k]!) / 255);

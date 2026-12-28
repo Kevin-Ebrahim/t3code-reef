@@ -109,11 +109,29 @@ export function rim(k: number, w: number, coverage: Uint8Array) {
   return openings ** 1.5 * (0.36 + 0.64 * support);
 }
 
+// Interpolate a periodic table for the dense light field. Koi motion keeps full precision.
+function createWaveSampler() {
+  const samples = 1 << 14;
+  const table = new Float32Array(samples + 1);
+  for (let i = 0; i <= samples; i++) table[i] = sin((i * 2 * Math.PI) / samples);
+  return (angle: number) => {
+    const position = angle * (samples / (2 * Math.PI));
+    const start = floor(position);
+    const index = start & (samples - 1);
+    const a = table[index]!;
+    return a + (table[index + 1]! - a) * (position - start);
+  };
+}
+
 // A low-frequency swell folds two sets of ripples into curved bands of light.
 // Both the grid and the koi sample this same moving field at different depths.
 
 export class Caustics {
   light = new Float32Array(0);
+  private readonly waveSin = createWaveSampler();
+  private readonly map = document.createElement("canvas");
+  private readonly layer = document.createElement("canvas");
+  private pixels?: ImageData;
   private columnOffsets = new Float64Array(0);
 
   draw(
@@ -122,44 +140,66 @@ export class Caustics {
     palette: ReefPalette,
     t: number,
     strength: number,
+    dpr: number,
   ) {
     const { width: w, height: h, pitch: p } = school;
-    if (this.light.length !== w * h) this.light = new Float32Array(w * h);
+    const { map, layer, waveSin } = this;
+    const waveCos = (angle: number) => waveSin(angle + Math.PI / 2);
+    if (!this.pixels || map.width !== w || map.height !== h) {
+      map.width = w;
+      map.height = h;
+      this.pixels = new ImageData(w, h);
+      this.light = new Float32Array(w * h);
+    }
+    if (layer.width !== ctx.canvas.width || layer.height !== ctx.canvas.height) {
+      layer.width = ctx.canvas.width;
+      layer.height = ctx.canvas.height;
+    }
+    const { data } = this.pixels;
     if (this.columnOffsets.length !== w) this.columnOffsets = new Float64Array(w);
     const { columnOffsets } = this;
-    for (let i = 0; i < w; i++) columnOffsets[i] = 5.8 * cos(0.102 * i - 0.56 * t);
+    for (let i = 0; i < w; i++) columnOffsets[i] = 5.8 * waveCos(0.102 * i - 0.56 * t);
     const field = this.light;
     for (let j = 0; j < h; j++) {
-      const a = sin(j * 0.095 + t * 0.64),
-        b = cos(j * 0.132 - t * 0.63);
+      const a = waveSin(j * 0.095 + t * 0.64),
+        b = waveCos(j * 0.132 - t * 0.63);
+      const dy = (j / h - 0.5) * 2;
       for (let i = 0; i < w; i++) {
-        const X = i + 5.2 * a + 3.7 * sin(0.098 * i - 0.091 * j + 0.52 * t);
+        const X = i + 5.2 * a + 3.7 * waveSin(0.098 * i - 0.091 * j + 0.52 * t);
         const Y = j + columnOffsets[i]! + 2.7 * b;
-        const wave = sin(0.151 * X + 0.143 * Y - t * 0.95 + 0.85 * sin(Y * 0.147 - t * 0.72));
-        const cross = sin(0.105 * X - 0.178 * Y + t * 0.63 + 1.1 * cos(0.154 * X + t * 0.48));
+        const wave = waveSin(
+          0.151 * X + 0.143 * Y - t * 0.95 + 0.85 * waveSin(Y * 0.147 - t * 0.72),
+        );
+        const cross = waveSin(
+          0.105 * X - 0.178 * Y + t * 0.63 + 1.1 * waveCos(0.154 * X + t * 0.48),
+        );
         const focus = 1 / (1 + 24 * (wave + 0.47 * cross) ** 2);
         const crest = 1 / (1 + 32 * (cross + 0.39 * wave) ** 2);
-        const swell = 0.54 + 0.46 * cos(i * 0.048 + j * 0.064 + t * 0.52);
-        field[j * w + i] = min(1, (focus + 0.58 * crest) * (0.42 + 0.58 * swell));
-      }
-    }
-    ctx.fillStyle = palette.surface;
-    const size = p * 0.46;
-    for (let y = 0; y < h; y++) {
-      const dy = (y / h - 0.5) * 2;
-      for (let x = 0; x < w; x++) {
-        const index = y * w + x,
-          brightness = field[index]!;
-        if (brightness < 0.14) continue;
-        const dx = (x / w - 0.5) * 2;
+        const swell = 0.54 + 0.46 * waveCos(i * 0.048 + j * 0.064 + t * 0.52);
+        const index = j * w + i;
+        field[index] = min(1, (focus + 0.58 * crest) * (0.42 + 0.58 * swell));
+        const dx = (i / w - 0.5) * 2;
         const edge = min(1, max(0, (dx * dx + dy * dy - 0.27) * 1.5));
-        const alpha = (brightness - 0.14) * edge * strength * 0.29;
-        // Alpha below half an 8-bit step rounds to transparent.
-        if (alpha < 0.5 / 255) continue;
-        ctx.globalAlpha = alpha;
-        ctx.fillRect((x + 0.5) * p - size / 2, (y + 0.5) * p - size / 2, size, size);
+        data[index * 4 + 3] = (field[index]! - 0.14) * edge * strength * 0.29 * 255;
       }
     }
-    ctx.globalAlpha = 1;
+
+    // Expand one alpha sample per cell, then cut the gaps in strips instead of drawing every dot.
+    const mask = map.getContext("2d");
+    const surface = layer.getContext("2d");
+    if (!mask || !surface) return;
+    mask.putImageData(this.pixels, 0, 0);
+    mask.globalCompositeOperation = "source-in";
+    mask.fillStyle = palette.surface;
+    mask.fillRect(0, 0, w, h);
+    const pitch = p * dpr;
+    surface.imageSmoothingEnabled = false;
+    surface.globalCompositeOperation = "copy";
+    surface.drawImage(map, 0, 0, w * pitch, h * pitch);
+    surface.globalCompositeOperation = "destination-out";
+    const gap = pitch * (1 - 0.46);
+    for (let x = 0; x <= w; x++) surface.fillRect(x * pitch - gap / 2, 0, gap, layer.height);
+    for (let y = 0; y <= h; y++) surface.fillRect(0, y * pitch - gap / 2, layer.width, gap);
+    ctx.drawImage(layer, 0, 0);
   }
 }
