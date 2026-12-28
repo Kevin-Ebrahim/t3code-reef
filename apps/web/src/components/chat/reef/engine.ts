@@ -6,12 +6,14 @@ import type { ReefPreferences } from "./preferences";
 
 const STEP = 1 / 60;
 const MAX_STEPS = 4;
+// Rounded frame timestamps and 59.94 Hz displays can straddle a 60 Hz tick.
+const STEP_TOLERANCE = 0.0002;
 
 export class ReefEngine {
   private readonly world: World;
   private readonly renderer: ReefRenderer;
   private raf = 0;
-  private last = 0;
+  private last: number | null = null;
   private acc = 0;
   private visible = true;
   private paused = false;
@@ -31,7 +33,9 @@ export class ReefEngine {
 
     this.stopObservingResize = observeResize(canvas, () => this.resize());
     this.intersectionObserver = new IntersectionObserver(([entry]) => {
-      this.visible = entry?.isIntersecting ?? false;
+      const visible = entry?.isIntersecting ?? false;
+      if (this.visible === visible) return;
+      this.visible = visible;
       this.schedule();
     });
     this.intersectionObserver.observe(canvas);
@@ -102,22 +106,23 @@ export class ReefEngine {
       this.reducedMotion.matches
     )
       return;
-    this.last = performance.now();
+    this.last = null;
+    this.acc = 0;
     this.raf = requestAnimationFrame(this.frame);
   };
 
   private frame = (now: number) => {
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.acc += this.last === null ? STEP : (now - this.last) / 1000;
     this.last = now;
-    this.acc += dt;
-    let steps = 0;
-    while (this.acc >= STEP && steps < MAX_STEPS) {
-      if (this.world.drift) this.world.step(STEP);
-      this.acc -= STEP;
-      steps++;
+    const steps = Math.min(MAX_STEPS, Math.floor((this.acc + STEP_TOLERANCE) / STEP));
+    if (steps > 0) {
+      this.acc -= steps * STEP;
+      if (steps === MAX_STEPS || this.acc < STEP_TOLERANCE) this.acc = 0;
+      if (this.world.drift) {
+        for (let i = 0; i < steps; i++) this.world.step(STEP);
+        this.renderer.render(this.world, steps * STEP);
+      }
     }
-    if (steps === MAX_STEPS) this.acc = 0;
-    if (steps) this.renderer.render(this.world, steps * STEP);
     this.raf = requestAnimationFrame(this.frame);
   };
 
