@@ -2,7 +2,8 @@ import type { ReefPalette } from "../palette";
 import type { Pose, DriftSchool } from "../simulation/drift";
 // Resolve irregular patches in the fish's own scale coordinates.
 const { sin, cos, floor, max, min } = Math;
-export function scaleFinish(id: number, col: number, v: number) {
+export function scaleFinish(id: number, col: number, v: number, crown: number) {
+  if (col < 8 || col > 77 || crown <= 0) return null;
   const row = floor(v * 40 + 0.5);
   const scale = floor(col / 3.6 + 0.5 * (row & 1));
   const seed = scale * 7.41 + row * 17.86 + id * 31.27;
@@ -25,14 +26,13 @@ function seventhPower(x: number) {
 export function scaleLight(
   f: Pose,
   col: number,
-  finish: ReturnType<typeof scaleFinish>,
+  finish: NonNullable<ReturnType<typeof scaleFinish>>,
   across: number,
   crown: number,
   facing: number,
   time: number,
   roll: number,
 ) {
-  if (col < 8 || col > 77 || crown <= 0) return 0;
   const { facet, flickerPhase, polished } = finish;
   const tilt = roll * across + 0.42 * facing;
   const beam = col * 0.097 - time * 2.45 - f.id * 1.86 + across * 0.85 - roll + facet * 0.98;

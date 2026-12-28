@@ -39,7 +39,9 @@ export function bendBody(
   return { spine, thrust, dx, dy, tailL };
 }
 
-const flankWidth = (col: number) => 0.067 - 0.047 * (col / 127);
+export const flankWidth = (col: number) => 0.067 - 0.047 * (col / 127);
+
+export const tailBlend = (col: number) => clamp((col / 127 - 0.56) / 0.17, 0, 1);
 
 // In body lengths so the raster can cache the shape and the wake can sample the same tips.
 export function finShape(fins: (typeof koiProfiles)[number]["fins"], col: number, v: number) {
@@ -73,7 +75,7 @@ export function bodyColumn(
     cy = a[1] + t * vy,
     tx = vx / norm,
     ty = vy / norm;
-  const tail = clamp((u - 0.56) / 0.17, 0, 1);
+  const tail = tailBlend(col);
   const nx = -((1 - tail) * ty + (tail * dy) / tailL),
     ny = (1 - tail) * tx + (tail * dx) / tailL;
 
@@ -87,5 +89,5 @@ export function bodyColumn(
   const left = fanWidth * sin(curl - 0.7),
     right = fanWidth * sin(curl + 0.7);
 
-  return { cx, cy, tx, ty, nx, ny, tail, flank, sideFin, finPower, paddle, left, right, drive };
+  return { cx, cy, tx, ty, nx, ny, flank, sideFin, finPower, paddle, left, right, drive };
 }

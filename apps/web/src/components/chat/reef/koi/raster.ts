@@ -1,7 +1,7 @@
 // Adapted from Koi Fetch (4a6f4cb), render.py. The two tail lobes move independently.
 import { koiProfiles, reefConfig } from "../config";
 import type { Pose } from "../simulation/drift";
-import { bodyColumn, finShape } from "../simulation/body";
+import { bodyColumn, finShape, flankWidth, tailBlend } from "../simulation/body";
 import { clamp } from "../simulation/math";
 import type { ReefPalette } from "../palette";
 import type { ReefPreferences } from "../preferences";
@@ -10,8 +10,11 @@ import { blendSteps, marking, pigments } from "./markings";
 import { sprite } from "./sprite";
 const { sin, cos, abs, min, max } = Math;
 // Match Python's nearest-even rounding at half pixels.
-const round = (v: number) =>
-  v - Math.floor(v) === 0.5 ? Math.floor((v + 0.5) / 2) * 2 : Math.round(v);
+function round(v: number) {
+  const lower = Math.floor(v);
+  const midpoint = lower + 0.5;
+  return lower + (v === midpoint ? lower & 1 : Number(v > midpoint));
+}
 const dither = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const visible = (x: number, y: number, value: number) =>
   value > 14 + dither[(y & 3) * 4 + (x & 3)]! * 6;
@@ -19,18 +22,32 @@ const skins = Array.from({ length: reefConfig.koi.count }, (_, id) => {
   const profile = id % koiProfiles.length;
   const { fins } = koiProfiles[profile]!;
   return Array.from({ length: 128 }, (_, col) => {
+    const flank = flankWidth(col);
+    const tail = tailBlend(col);
     const samples = [];
     for (let j = 0; j < 64; j++) {
       const value = sprite[j * 128 + col]!;
       if (value <= 25) continue;
       const v = (j / 63 - 0.5) / 2;
       const mark = marking(profile, col, v * 126);
+      const { offset, sweep } = finShape(fins, col, v);
+      const across = clamp(v / flank, -1, 1);
+      const crown = (1 - across * across) * (1 - tail);
+      const reach = abs(offset) - flank;
+      const side = offset > 0 ? 1 : -1;
+      const stroke = side * 0.32 - 25 * reach;
       samples.push({
-        v,
+        across,
+        crown,
+        side,
+        reach,
+        sinOffset: sin(stroke),
+        cosOffset: cos(stroke),
         value,
         pigment: mark === null ? -1 : pigments.indexOf(mark),
-        ...finShape(fins, col, v),
-        ...scaleFinish(id, col, v),
+        offset,
+        sweep,
+        finish: scaleFinish(id, col, v, crown),
       });
     }
     return samples;
@@ -88,35 +105,40 @@ export class KoiRaster {
     const bank = clamp(f.turn * 0.45, -0.35, 0.35);
     const { total, lit, peak, w, h, weights, paint } = this;
     for (let col = 0; col < 128; col++) {
-      const { cx, cy, tx, ty, nx, ny, tail, flank, sideFin, finPower, paddle, left, right } =
-        bodyColumn(body, L, phase, col);
+      const { cx, cy, tx, ty, nx, ny, sideFin, finPower, paddle, left, right } = bodyColumn(
+        body,
+        L,
+        phase,
+        col,
+      );
       const roll = lighting === "glint" ? scaleRoll(phase, col, bank) : 0;
       const lightAcross = -0.6 * nx - 0.8 * ny;
+      const sinPaddle = sin(paddle),
+        cosPaddle = cos(paddle);
       for (const sample of columns[col]!) {
-        const { v, value } = sample;
-        let offset = sample.offset * L;
-        const across = clamp((v * L) / flank, -1, 1),
-          crown = (1 - across * across) * (1 - tail),
-          facing = lightAcross * across;
+        const { across, crown, side, value } = sample;
+        const facing = lightAcross * across;
         const light = 0.68 + 0.23 * facing + crown * (0.52 + 0.54 * facing);
-        const reach = abs(offset) - flank;
+        const reach = sample.reach * L;
+        let offset = sample.offset * L;
         let sweep = sample.sweep * L;
         if (reach > 0) {
-          const side = offset > 0 ? 1 : -1,
-            stroke = paddle + side * 0.32 - (25 * reach) / L;
-          sweep += reach * sideFin * 0.92 * finPower * sin(stroke);
-          const fan = sideFin * (0.28 * finPower * cos(stroke) + side * bank);
-          offset += side * reach * (fan + (offset > 0 ? right : left));
+          // The paddle moves with the column. Each fin sample adds a fixed phase offset.
+          const strokeSin = sinPaddle * sample.cosOffset + cosPaddle * sample.sinOffset;
+          const strokeCos = cosPaddle * sample.cosOffset - sinPaddle * sample.sinOffset;
+          sweep += reach * sideFin * 0.92 * finPower * strokeSin;
+          const fan = sideFin * (0.28 * finPower * strokeCos + side * bank);
+          offset += side * reach * (fan + (side > 0 ? right : left));
         }
         const x = round(cx + tx * sweep + nx * offset),
           y = round(cy + ty * sweep + ny * offset);
         if (x < 0 || x >= w || y < 0 || y >= h) continue;
         const j = y * w + x;
         if (!total[j]!) this.touched.push(j);
-        if (lighting === "glint")
+        if (lighting === "glint" && sample.finish)
           spark[j] = max(
             spark[j]!,
-            scaleLight(f, col, sample, across, crown, facing, time, roll) * (value / 255),
+            scaleLight(f, col, sample.finish, across, crown, facing, time, roll) * (value / 255),
           );
         if (sample.pigment >= 0) {
           const slot = j * pigments.length + sample.pigment;
