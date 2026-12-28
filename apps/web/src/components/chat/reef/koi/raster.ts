@@ -40,6 +40,7 @@ const skins = Array.from({ length: reefConfig.koi.count }, (_, id) => {
 export class KoiRaster {
   private readonly weights: Uint32Array;
   private readonly paint: Uint8Array;
+  private paintBuckets?: number[][][];
   private shadow?: CastShadow;
   private readonly spark: Float32Array;
   total: Float32Array;
@@ -78,6 +79,7 @@ export class KoiRaster {
     field: Float32Array,
   ) {
     const inks = palette.coats[f.colour]!;
+    const buckets = (this.paintBuckets ??= inks.map((row) => row.map<number[]>(() => [])));
     const columns = skins[f.id]!;
     const spark = this.spark;
     const depth = lighting === "depth",
@@ -196,18 +198,30 @@ export class KoiRaster {
       this.occupied[cell] = 0;
       if (!mask) continue;
       const level = min(6, Math.floor((Math.floor(sum / count) * 7) / 256));
-      const colours = inks[level]!;
+      const byPaint = buckets[level]!;
       for (let i = 0; i < 8; i++)
         if (mask & (1 << i)) {
           const j = (y + (i >> 1)) * w + x + (i & 1);
-          ctx.fillStyle = colours[paint[j]!]!;
+          byPaint[paint[j]!]!.push(j);
+        }
+    }
+    // Dots within one koi don't overlap. Flush before the next koi to preserve depth.
+    for (let level = 0; level < buckets.length; level++) {
+      const row = buckets[level]!;
+      for (let tint = 0; tint < row.length; tint++) {
+        const dots = row[tint]!;
+        if (!dots.length) continue;
+        ctx.fillStyle = inks[level]![tint]!;
+        for (const j of dots) {
           ctx.fillRect(
-            (x + (i & 1) + 0.5) * pitch - size * 0.5,
-            (y + (i >> 1) + 0.5) * pitch - size * 0.5,
+            ((j % w) + 0.5) * pitch - size * 0.5,
+            (Math.floor(j / w) + 0.5) * pitch - size * 0.5,
             size,
             size,
           );
         }
+        dots.length = 0;
+      }
     }
     if (lighting !== "off") {
       ctx.fillStyle = palette.reflection;
