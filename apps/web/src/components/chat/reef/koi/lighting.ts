@@ -43,13 +43,15 @@ export function scaleLight(
   return min(1, (sweep * 1.45 + flicker * 0.84) * polished * face * (0.68 + 0.43 * crown));
 }
 
-// Project the same silhouette onto the grid. The two closer swimmers sit further off the floor.
+const SHADOW_SIZE = 76;
 
+// Project the same silhouette onto the grid. The two closer swimmers sit further off the floor.
 export class CastShadow {
   private readonly mask = document.createElement("canvas");
+  private readonly pixels = new ImageData(SHADOW_SIZE, SHADOW_SIZE);
   private readonly soft = document.createElement("canvas");
   constructor() {
-    this.mask.width = this.mask.height = this.soft.width = this.soft.height = 76;
+    this.mask.width = this.mask.height = this.soft.width = this.soft.height = SHADOW_SIZE;
   }
   draw(
     ctx: CanvasRenderingContext2D,
@@ -61,22 +63,23 @@ export class CastShadow {
     time: number,
     strength: number,
   ) {
-    const { mask, soft } = this;
+    const { mask, pixels, soft } = this;
     const m = mask.getContext("2d"),
       s = soft.getContext("2d");
     if (!m || !s) return;
     const center = f.nodes[10]!,
-      x0 = Math.round(center[0]) - 38,
-      y0 = Math.round(center[1]) - 38;
-    m.clearRect(0, 0, 76, 76);
-    m.fillStyle = "#000";
+      x0 = Math.round(center[0]) - SHADOW_SIZE / 2,
+      y0 = Math.round(center[1]) - SHADOW_SIZE / 2;
+    const { data } = pixels;
+    data.fill(0);
     for (const j of indices) {
       const x = (j % w) - x0,
         y = Math.floor(j / w) - y0;
-      m.globalAlpha = min(1, coverage[j]! / 135);
-      m.fillRect(x, y, 1, 1);
+      if (x < 0 || x >= SHADOW_SIZE || y < 0 || y >= SHADOW_SIZE) continue;
+      data[(y * SHADOW_SIZE + x) * 4 + 3] = (coverage[j]! * 255) / 135;
     }
-    s.clearRect(0, 0, 76, 76);
+    m.putImageData(pixels, 0, 0);
+    s.clearRect(0, 0, SHADOW_SIZE, SHADOW_SIZE);
     const near = f.id < 2;
     const height = (near ? 5.35 : 2.8) + 0.43 * sin(time * 0.53 + f.id);
     s.filter = near ? "blur(1.12px)" : "blur(.76px)";
@@ -86,8 +89,8 @@ export class CastShadow {
       soft,
       (x0 + 0.64 * height) * pitch,
       (y0 + 0.83 * height) * pitch,
-      76 * pitch,
-      76 * pitch,
+      SHADOW_SIZE * pitch,
+      SHADOW_SIZE * pitch,
     );
     ctx.globalAlpha = 1;
   }
@@ -111,6 +114,8 @@ export function rim(k: number, w: number, coverage: Uint8Array) {
 
 export class Caustics {
   light = new Float32Array(0);
+  private columnOffsets = new Float64Array(0);
+
   draw(
     ctx: CanvasRenderingContext2D,
     school: DriftSchool,
@@ -120,13 +125,16 @@ export class Caustics {
   ) {
     const { width: w, height: h, pitch: p } = school;
     if (this.light.length !== w * h) this.light = new Float32Array(w * h);
+    if (this.columnOffsets.length !== w) this.columnOffsets = new Float64Array(w);
+    const { columnOffsets } = this;
+    for (let i = 0; i < w; i++) columnOffsets[i] = 5.8 * cos(0.102 * i - 0.56 * t);
     const field = this.light;
     for (let j = 0; j < h; j++) {
       const a = sin(j * 0.095 + t * 0.64),
         b = cos(j * 0.132 - t * 0.63);
       for (let i = 0; i < w; i++) {
         const X = i + 5.2 * a + 3.7 * sin(0.098 * i - 0.091 * j + 0.52 * t);
-        const Y = j + 5.8 * cos(0.102 * i - 0.56 * t) + 2.7 * b;
+        const Y = j + columnOffsets[i]! + 2.7 * b;
         const wave = sin(0.151 * X + 0.143 * Y - t * 0.95 + 0.85 * sin(Y * 0.147 - t * 0.72));
         const cross = sin(0.105 * X - 0.178 * Y + t * 0.63 + 1.1 * cos(0.154 * X + t * 0.48));
         const focus = 1 / (1 + 24 * (wave + 0.47 * cross) ** 2);
@@ -145,8 +153,10 @@ export class Caustics {
         if (brightness < 0.14) continue;
         const dx = (x / w - 0.5) * 2;
         const edge = min(1, max(0, (dx * dx + dy * dy - 0.27) * 1.5));
-        if (!edge) continue;
-        ctx.globalAlpha = (brightness - 0.14) * edge * strength * 0.29;
+        const alpha = (brightness - 0.14) * edge * strength * 0.29;
+        // Alpha below half an 8-bit step rounds to transparent.
+        if (alpha < 0.5 / 255) continue;
+        ctx.globalAlpha = alpha;
         ctx.fillRect((x + 0.5) * p - size / 2, (y + 0.5) * p - size / 2, size, size);
       }
     }
