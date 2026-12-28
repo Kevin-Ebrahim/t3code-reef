@@ -48,6 +48,10 @@ export class ReefRenderer {
     return this.ch;
   }
 
+  hasSize(width: number, height: number, dpr: number) {
+    return this.width === width && this.height === height && this.dpr === dpr;
+  }
+
   resize(width: number, height: number, dpr: number) {
     const prevCols = this.cols;
     const prevRows = this.rows;

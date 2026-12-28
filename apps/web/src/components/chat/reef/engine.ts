@@ -84,6 +84,8 @@ export class ReefEngine {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // ResizeObserver repeats the initial size. Keep the second pass that settles the reduced-motion still.
+    if (!this.reducedMotion.matches && this.renderer.hasSize(rect.width, rect.height, dpr)) return;
     this.renderer.resize(rect.width, rect.height, dpr);
     this.world.resize(rect.width, rect.height, this.renderer.cellWidth, this.renderer.cellHeight);
     if (this.reducedMotion.matches) this.drawStill();
