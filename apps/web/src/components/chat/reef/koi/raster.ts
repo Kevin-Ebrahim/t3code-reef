@@ -5,7 +5,7 @@ import { bodyColumn, finShape } from "../simulation/body";
 import { clamp } from "../simulation/math";
 import type { ReefPalette } from "../palette";
 import type { ReefPreferences } from "../preferences";
-import { CastShadow, rim, scaleLight } from "./lighting";
+import { CastShadow, rim, scaleFinish, scaleLight, scaleRoll } from "./lighting";
 import { blendSteps, marking, pigments } from "./markings";
 import { sprite } from "./sprite";
 const { sin, cos, abs, min, max } = Math;
@@ -15,10 +15,11 @@ const round = (v: number) =>
 const dither = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const visible = (x: number, y: number, value: number) =>
   value > 14 + dither[(y & 3) * 4 + (x & 3)]! * 6;
-const skins = koiProfiles.map(({ fins }, profile) =>
-  Array.from({ length: 128 }, (_, col) => {
-    const samples: { v: number; value: number; offset: number; sweep: number; pigment: number }[] =
-      [];
+const skins = Array.from({ length: reefConfig.koi.count }, (_, id) => {
+  const profile = id % koiProfiles.length;
+  const { fins } = koiProfiles[profile]!;
+  return Array.from({ length: 128 }, (_, col) => {
+    const samples = [];
     for (let j = 0; j < 64; j++) {
       const value = sprite[j * 128 + col]!;
       if (value <= 25) continue;
@@ -29,11 +30,12 @@ const skins = koiProfiles.map(({ fins }, profile) =>
         value,
         pigment: mark === null ? -1 : pigments.indexOf(mark),
         ...finShape(fins, col, v),
+        ...scaleFinish(id, col, v),
       });
     }
     return samples;
-  }),
-);
+  });
+});
 
 export class KoiRaster {
   private readonly weights: Uint32Array;
@@ -76,7 +78,7 @@ export class KoiRaster {
     field: Float32Array,
   ) {
     const inks = palette.coats[f.colour]!;
-    const columns = skins[f.colour]!;
+    const columns = skins[f.id]!;
     const spark = this.spark;
     const depth = lighting === "depth",
       caustic = lighting === "caustics";
@@ -86,6 +88,7 @@ export class KoiRaster {
     for (let col = 0; col < 128; col++) {
       const { cx, cy, tx, ty, nx, ny, tail, flank, sideFin, finPower, paddle, left, right } =
         bodyColumn(body, L, phase, col);
+      const roll = lighting === "glint" ? scaleRoll(phase, col, bank) : 0;
       const lightAcross = -0.6 * nx - 0.8 * ny;
       for (const sample of columns[col]!) {
         const { v, value } = sample;
@@ -111,7 +114,7 @@ export class KoiRaster {
         if (lighting === "glint")
           spark[j] = max(
             spark[j]!,
-            scaleLight(f, col, v, across, crown, facing, time, bank) * (value / 255),
+            scaleLight(f, col, sample, across, crown, facing, time, roll) * (value / 255),
           );
         if (sample.pigment >= 0) {
           const slot = j * pigments.length + sample.pigment;

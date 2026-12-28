@@ -2,28 +2,44 @@ import type { ReefPalette } from "../palette";
 import type { Pose, DriftSchool } from "../simulation/drift";
 // Resolve irregular patches in the fish's own scale coordinates.
 const { sin, cos, floor, max, min } = Math;
+export function scaleFinish(id: number, col: number, v: number) {
+  const row = floor(v * 40 + 0.5);
+  const scale = floor(col / 3.6 + 0.5 * (row & 1));
+  const seed = scale * 7.41 + row * 17.86 + id * 31.27;
+  return {
+    facet: sin(seed * 7.35),
+    flickerPhase: seed * 3.1,
+    polished: (0.5 + 0.5 * sin(seed * 3.87)) ** 2.6,
+  };
+}
+
+export function scaleRoll(phase: number, col: number, bank: number) {
+  return 0.33 * sin(phase * 0.57 - col * 0.068) + 0.76 * bank;
+}
+
+function seventhPower(x: number) {
+  const square = x * x;
+  return square * square * square * x;
+}
+
 export function scaleLight(
   f: Pose,
   col: number,
-  v: number,
+  finish: ReturnType<typeof scaleFinish>,
   across: number,
   crown: number,
   facing: number,
   time: number,
-  bank: number,
+  roll: number,
 ) {
   if (col < 8 || col > 77 || crown <= 0) return 0;
-  const row = floor(v * 40 + 0.5);
-  const scale = floor(col / 3.6 + 0.5 * (row & 1));
-  const seed = scale * 7.41 + row * 17.86 + f.id * 31.27;
-  const roll = 0.33 * sin(f.phase * 0.57 - col * 0.068) + 0.76 * bank;
-  const facet = sin(seed * 7.35);
+  const { facet, flickerPhase, polished } = finish;
   const tilt = roll * across + 0.42 * facing;
   const beam = col * 0.097 - time * 2.45 - f.id * 1.86 + across * 0.85 - roll + facet * 0.98;
-  const sweep = max(0, cos(beam)) ** 7;
-  const flicker = max(0, cos(seed * 3.1 + time * 2.38 + tilt)) ** 15;
+  const sweep = seventhPower(max(0, cos(beam)));
+  const pulse = max(0, cos(flickerPhase + time * 2.38 + tilt));
+  const flicker = seventhPower(pulse * pulse) * pulse;
   const face = max(0.07, 0.83 + tilt);
-  const polished = (0.5 + 0.5 * sin(seed * 3.87)) ** 2.6;
   return min(1, (sweep * 1.45 + flicker * 0.84) * polished * face * (0.68 + 0.43 * crown));
 }
 
