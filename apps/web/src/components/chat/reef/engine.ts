@@ -14,6 +14,7 @@ export class ReefEngine {
   private last = 0;
   private acc = 0;
   private visible = true;
+  private paused = false;
   private reducedMotion: MediaQueryList;
   private readonly stopObservingResize: () => void;
   private intersectionObserver: IntersectionObserver;
@@ -49,14 +50,22 @@ export class ReefEngine {
     this.schedule();
   }
 
+  setPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) this.onPointerLeave();
+    else if (this.reducedMotion.matches) this.renderer.render(this.world, 0);
+    this.schedule();
+  }
+
   setPreferences(value: ReefPreferences) {
     this.world.setPreferences(value);
-    this.renderer.render(this.world, 0);
+    if (!this.paused) this.renderer.render(this.world, 0);
   }
 
   setPalette(palette: ReefPalette) {
     this.renderer.setPalette(palette);
-    this.renderer.render(this.world, 0);
+    if (!this.paused) this.renderer.render(this.world, 0);
   }
 
   destroy() {
@@ -83,7 +92,14 @@ export class ReefEngine {
 
   private schedule = () => {
     cancelAnimationFrame(this.raf);
-    if (this.disposed || document.hidden || !this.visible || this.reducedMotion.matches) return;
+    if (
+      this.disposed ||
+      this.paused ||
+      document.hidden ||
+      !this.visible ||
+      this.reducedMotion.matches
+    )
+      return;
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   };
@@ -130,6 +146,7 @@ export class ReefEngine {
   }
 
   private onPointerMove = (e: PointerEvent) => {
+    if (this.paused) return;
     // Moving over the composer should not divert a fish passing underneath.
     if (e.target instanceof Element && e.target.closest('[data-slot="composer-shell"]')) {
       this.onPointerLeave();

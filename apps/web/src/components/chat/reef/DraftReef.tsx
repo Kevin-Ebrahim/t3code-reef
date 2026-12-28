@@ -1,11 +1,14 @@
 import "@fontsource/geist-mono/latin-600.css";
-import { useEffect, useRef } from "react";
+import { use, useEffect, useRef } from "react";
 import { getRenderedAppearance, subscribeRenderedAppearance } from "../../../hooks/useTheme";
+import { HiddenThreadContext } from "../backgroundThread";
 import { ReefEngine } from "./engine";
 import { reefPalette } from "./palette";
 import { readReefPreferences, subscribeReefPreferences } from "./preferences";
 
 export function DraftReef({ active, preview = false }: { active: boolean; preview?: boolean }) {
+  const hidden = use(HiddenThreadContext);
+  const engine = useRef<ReefEngine | null>(null);
   const host = useRef<HTMLDivElement>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The draft owns the engine's canvas, animation loop and pointer listeners.
@@ -22,6 +25,7 @@ export function DraftReef({ active, preview = false }: { active: boolean; previe
       reefPalette(getRenderedAppearance()),
       readReefPreferences(),
     );
+    engine.current = reef;
     const stopPreferences = subscribeReefPreferences((value) => reef.setPreferences(value));
     // Two Omarchy themes can share a mode. Repaint without resetting the swim.
     const unsubscribe = subscribeRenderedAppearance(() => {
@@ -31,6 +35,7 @@ export function DraftReef({ active, preview = false }: { active: boolean; previe
     return () => {
       stopPreferences();
       unsubscribe();
+      engine.current = null;
       reef.destroy();
       if (
         !canvas.isConnected ||
@@ -48,6 +53,11 @@ export function DraftReef({ active, preview = false }: { active: boolean; previe
       fade.onfinish = () => canvas.remove();
     };
   }, [active]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the same pond while a route modal covers the draft.
+  useEffect(() => {
+    if (active) engine.current?.setPaused(hidden);
+  }, [active, hidden]);
 
   return (
     <div
